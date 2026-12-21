@@ -116,7 +116,7 @@ jobs:
           import { readFileSync } from 'node:fs';
           const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
           const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
-          assert.equal(pkg.name, 'pi-typesafe');
+          assert.equal(pkg.name, 'pi-decision');
           assert.equal(lock.version, pkg.version, 'Lockfile version must match package.json');
           assert.equal(lock.packages[''].version, pkg.version, 'Lockfile root version must match package.json');
           NODE
@@ -144,21 +144,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/package-smoke"
           printf '%s\n' '{"private":true,"type":"module"}' > "$RUNNER_TEMP/package-smoke/package.json"
           # Resolve dependencies as a consumer, without the checkout's lockfile or node_modules.
-          npm install --prefix "$RUNNER_TEMP/package-smoke" --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP/package"/pi-typesafe-*.tgz
+          npm install --prefix "$RUNNER_TEMP/package-smoke" --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP/package"/pi-decision-*.tgz
           cd "$RUNNER_TEMP/package-smoke"
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { readFileSync, statSync } from 'node:fs';
           import { dirname, resolve } from 'node:path';
           import { fileURLToPath } from 'node:url';
-          import { createTypeSafe, noul } from 'pi-typesafe';
-          import { auc } from 'pi-typesafe/calibrate';
+          import { createTypeSafe, noul } from 'pi-decision';
+          import { auc } from 'pi-decision/calibrate';
           assert.equal(typeof createTypeSafe, 'function');
           assert.equal(noul('Is this a package smoke test?').type, 'noul');
           assert.equal(auc([{ label: false, score: 0 }, { label: true, score: 1 }]), 1);
-          const metadataPath = fileURLToPath(import.meta.resolve('pi-typesafe/package.json'));
+          const metadataPath = fileURLToPath(import.meta.resolve('pi-decision/package.json'));
           const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'));
-          assert.equal(metadata.name, 'pi-typesafe');
+          assert.equal(metadata.name, 'pi-decision');
           for (const peer of Object.keys(metadata.peerDependencies)) {
             if (metadata.peerDependenciesMeta?.[peer]?.optional) {
               assert.throws(() => import.meta.resolve(peer), { code: 'ERR_MODULE_NOT_FOUND' });
@@ -188,11 +188,11 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { readFileSync } from 'node:fs';
-          import extension from 'pi-typesafe/extension';
-          import { promptForApiKey, loginWithPrompt, ensureApiKey } from 'pi-typesafe/ui';
+          import extension from 'pi-decision/extension';
+          import { promptForApiKey, loginWithPrompt, ensureApiKey } from 'pi-decision/ui';
           assert.equal(typeof extension, 'function');
           for (const helper of [promptForApiKey, loginWithPrompt, ensureApiKey]) assert.equal(typeof helper, 'function');
-          const metadataUrl = import.meta.resolve('pi-typesafe/package.json');
+          const metadataUrl = import.meta.resolve('pi-decision/package.json');
           const metadata = JSON.parse(readFileSync(new URL(metadataUrl), 'utf8'));
           for (const target of metadata.pi.extensions) {
             assert.equal((await import(new URL(target, metadataUrl).href)).default, extension);
@@ -201,7 +201,7 @@ jobs:
       - name: Checksum the verified tarball
         run: |
           cd "$RUNNER_TEMP/package"
-          sha256sum pi-typesafe-*.tgz > SHA256SUMS
+          sha256sum pi-decision-*.tgz > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package
@@ -249,5 +249,5 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/package"
           sha256sum --check SHA256SUMS
-          gh release create "$RELEASE_TAG" pi-typesafe-*.tgz SHA256SUMS \
+          gh release create "$RELEASE_TAG" pi-decision-*.tgz SHA256SUMS \
             --verify-tag --draft --title "$RELEASE_TAG" --notes-file release-notes.md

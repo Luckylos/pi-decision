@@ -1,0 +1,32 @@
+{
+  "providers": {
+    "or-free": {
+      "host": "https://openrouter.ai",
+      "path": "/api/v1/decisions",
+      "protocol": "openrouter-decisions",
+      "keyEnv": "OPENROUTER_DECISIONS_KEY",
+      "defaultModel": "langchain/raven-1:free",
+      "models": {
+        "langchain/raven-1:free": {
+          "stateFormat": "trajectory"
+        }
+      }
+    },
+    "vercel": {
+      "host": "https://ai-gateway.vercel.sh",
+      "path": "/v1/decisions",
+      "protocol": "vercel-decisions",
+      "keyEnv": "AI_GATEWAY_API_KEY"
+    },
+    "my-server": {
+      "host": "https://your-gateway.example.org",
+      "path": "/custom/judge",
+      "protocol": "systemone",
+      "keyEnv": "MY_DECISION_KEY",
+      "defaultModel": "my-model-v1",
+      "modelsPath": "/models",
+      "modelsField": "data",
+      "modelsIdField": "id"
+    }
+  }
+}

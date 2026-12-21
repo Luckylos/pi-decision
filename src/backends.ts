@@ -5,6 +5,8 @@ import type { BackendLimits } from "./schema.js";
 export type TypeSafeBackend = "typesafe" | "openrouter" | "commandcode" | "liquid" | "subq" | "nace" | "warden-s1";
 
 export interface BackendConfig {
+  protocol?: import("./protocols.js").Protocol;
+  models?: Readonly<Record<string, { stateFormat?: "native" | "trajectory" }>>;
   /** Human name for status lines: "TypeSafe", "OpenRouter", "Command Code", "Liquid AI", "SubQ", "Nace.AI", "Warden-S1". */
   label: string;
   host: string;
@@ -68,7 +70,7 @@ export const DEFAULT_BACKEND: TypeSafeBackend = "typesafe";
 export const TYPESAFE_KEY_ENV = "TYPESAFE_API_KEY";
 
 /** Where OpenRouter serves its Decisions API: the judgment request goes here, and the model list keeps what is served here. */
-const OPENROUTER_DECISIONS_PATH = "/api/alpha/decisions";
+const OPENROUTER_DECISIONS_PATH = "/api/v1/decisions";
 
 /** Registry of known judgment backends. Callers pass a `BackendEndpoint` for a host this registry does not name. */
 export const DECISIONS_BACKENDS: Record<TypeSafeBackend, RegistryBackendConfig> = {
@@ -296,6 +298,7 @@ export function resolveBackend(backend?: BackendSpec): ResolvedBackend {
   if (spec.modelsField !== undefined && (typeof spec.modelsField !== "string" || !spec.modelsField)) refuse("Backend modelsField must be a nonempty string.");
   if (spec.modelsIdField !== undefined && (typeof spec.modelsIdField !== "string" || !spec.modelsIdField)) refuse("Backend modelsIdField must be a nonempty string.");
   if (spec.modelsVerifyKey !== undefined && typeof spec.modelsVerifyKey !== "boolean") refuse("Backend modelsVerifyKey must be a boolean.");
+  if (spec.protocol !== undefined && !["systemone", "openrouter-decisions", "vercel-decisions"].includes(spec.protocol)) refuse("Unsupported decision protocol.");
   const limits = resolveLimits(spec.limits);
   if (typeof spec.keyEnv !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(spec.keyEnv)) refuse(KEY_ENV_MESSAGE);
   if (spec.keyEnv.toUpperCase() === TYPESAFE_KEY_ENV) {
@@ -307,6 +310,8 @@ export function resolveBackend(backend?: BackendSpec): ResolvedBackend {
   return {
     label,
     host: host.origin,
+    ...(spec.protocol === undefined ? {} : { protocol: spec.protocol, reportsCost: true }),
+    ...(spec.models === undefined ? {} : { models: spec.models }),
     local: false,
     keyEnv: spec.keyEnv,
     modelsVerifyKey: spec.modelsVerifyKey === true,

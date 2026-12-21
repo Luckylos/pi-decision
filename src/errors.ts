@@ -184,6 +184,7 @@ export function safeError(error: unknown, backend?: BackendSpec | BackendConfig)
     const retry = error.status === 429 ? headerRetry : undefined;
     const advice = error.status === 401 ? (local ? "Check the local Warden-S1 daemon or restart it." : `Check ${keyEnv}.`)
       : error.status === 402 ? (openrouter ? "Insufficient credits. Add credits at https://openrouter.ai/credits." : "Check your account balance.")
+      : error.status === 404 ? "Check the endpoint, model ID and workspace restrictions."
       : error.status === 403 ? "Check your account access and model permissions."
       : error.status === 429 ? `Check your account quota and try again later.${retry === undefined ? "" : ` Retry after ${retry} seconds.`}`
       : error.status === 400 || error.status === 422 ? "Check the question format and model limits."

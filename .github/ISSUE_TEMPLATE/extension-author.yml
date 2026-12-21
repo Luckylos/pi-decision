@@ -1,5 +1,5 @@
 name: Extension author request
-description: You are building a Pi extension on pi-typesafe and the client does not let you do something.
+description: You are building a Pi extension on pi-decision and the client does not let you do something.
 title: "[api] "
 labels: ["extension-authors"]
 body:
@@ -26,4 +26,4 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: "pi-typesafe 0.4.0, pi 0.85.1"
+      placeholder: "pi-decision 0.4.0, pi 0.85.1"

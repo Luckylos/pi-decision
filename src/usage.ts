@@ -66,7 +66,7 @@ export function localDay(now: Date = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** The stored ledger. Alongside the key store so one directory holds every pi-typesafe file. */
+/** The stored ledger. Alongside the key store so one directory holds every pi-decision file. */
 export function usagePath(): string {
   return join(piTypesafeDir(), "usage.json");
 }

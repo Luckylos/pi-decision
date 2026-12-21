@@ -2,8 +2,9 @@ import type { AgentToolResult, ExtensionAPI, ExtensionContext } from "@earendil-
 import type { Static } from "typebox";
 import type { Text as PiText } from "@earendil-works/pi-tui";
 import type { Questions } from "@typesafe-ai/sdk";
-import { BACKEND_ENV, DEFAULT_BACKEND, DECISIONS_BACKENDS, MODEL_ENV, backendFromEnvironment, backendHost, modelFromEnvironment, resolveBackend, sentModelId } from "./backends.js";
-import type { ResolvedBackend, TypeSafeBackend } from "./backends.js";
+import { BACKEND_ENV, DEFAULT_BACKEND, DECISIONS_BACKENDS, MODEL_ENV, backendHost, modelFromEnvironment, resolveBackend, sentModelId } from "./backends.js";
+import { addProvider, providerBackend, providerNames } from "./providers.js";
+import type { BackendSpec, ResolvedBackend, TypeSafeBackend } from "./backends.js";
 import { createTypeSafe, DEFAULT_MAX_REQUESTS } from "./client.js";
 import type { Evaluation, SpendReport, TypeSafe } from "./client.js";
 import { authState, clearAuthState, describeAuth, isKeyRejection } from "./auth.js";
@@ -25,7 +26,7 @@ export interface RouteConsent {
 
 export interface ValidSessionRoute {
   readonly status: "valid";
-  readonly backend: TypeSafeBackend;
+  readonly backend: BackendSpec;
   readonly config: ResolvedBackend;
   readonly model: string | undefined;
   readonly sentModel: string;
@@ -92,7 +93,11 @@ export interface ReadinessInput {
  * exactly what it read before. Every other session is told the host, the backend, and the model id the request
  * carries — the same `sentModelId` value the client sends, so consent cannot describe a model that is not sent.
  */
-function consentFor(backend: TypeSafeBackend, model: string | undefined): RouteConsent {
+function consentFor(backend: BackendSpec, model: string | undefined): RouteConsent {
+  if (typeof backend !== "string") {
+    const config = resolveBackend(backend);
+    return { namesModel: true, text: `Submitted state and questions will be sent to ${config.host}${config.path} (${config.protocol}) as model ${JSON.stringify(model ?? config.defaultModel)} and may incur charges. Do not include secrets.` };
+  }
   const namesModel = backend !== DEFAULT_BACKEND || model !== undefined;
   if (!namesModel) return { text: fixedDisclosure, namesModel };
   const config = resolveBackend(backend);
@@ -111,10 +116,13 @@ function consentFor(backend: TypeSafeBackend, model: string | undefined): RouteC
 /** Parse route once at load so an invalid PI_TYPESAFE_BACKEND carries no backend id and cannot fall back to api.typesafe.ai. */
 export function resolveSessionRoute(env: NodeJS.ProcessEnv = process.env): SessionRoute {
   try {
-    const backend = backendFromEnvironment(env);
+    const backend = providerBackend(env[BACKEND_ENV]?.trim() || DEFAULT_BACKEND);
     const model = modelFromEnvironment(env);
     const config = resolveBackend(backend);
-    const sentModel = sentModelId(backend, model);
+    const sentModel = typeof backend === "string" ? sentModelId(backend, model) : model ?? config.defaultModel;
+    if (!sentModel || sentModel.length > 100 || /[\x00-\x1f\x7f]/.test(sentModel)) {
+      throw new TypeSafeIntegrationError("configuration", "Specify a valid model ID with /typesafe provider use <alias> <model>.");
+    }
     return {
       status: "valid",
       backend,
@@ -203,6 +211,7 @@ export function deriveSessionReadiness(input: ReadinessInput): SessionReadiness 
 
 /** The status line naming the backend, its host, and its key variable; the model is stated once, by `Model:` or the consent sentence. */
 function backendLine(route: ValidSessionRoute): string {
+  if (route.config.protocol) return `${route.config.label} backend: ${route.config.host}${route.config.path} (${route.config.protocol}), key from ${route.config.keyEnv}.`;
   if (route.config.local) {
     return `${route.config.label} backend: ${backendHost(route.backend)} (local daemon, no API key, $0).`;
   }
@@ -254,6 +263,7 @@ function format(result: Evaluation<Questions>, expanded = false): string {
     if (expanded && (answer.type === "choice" || answer.type === "score")) lines.push(`  ${JSON.stringify(answer.probabilities)}`);
   }
   lines.push(`${formatNumber(result.usage.input_tokens)} input / ${formatNumber(result.usage.output_tokens)} output tokens`);
+  if (result.reportedCostUsd !== undefined) lines.push(`Reported cost: $${result.reportedCostUsd}`);
   lines.push("Confidence is distribution concentration, not proof of correctness.");
   return lines.join("\n");
 }
@@ -262,14 +272,22 @@ function format(result: Evaluation<Questions>, expanded = false): string {
 export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typeof PiText; loginWithPrompt: typeof PiLogin }): void {
   const { Text, loginWithPrompt } = adapter;
   // Resolved once per process: the backend names the host every request goes to, so it cannot change mid-session.
-  const route = resolveSessionRoute();
-  let consent = initialConsent();
+  let route = resolveSessionRoute();
+  let consent: ConsentState = route.status === "valid" && route.config.protocol ? { status: "disabled" } : initialConsent();
+  let priorAttempts = 0;
+  function resetClient() {
+    priorAttempts += client?.getUsage().requestsStarted ?? 0;
+    client = undefined;
+  }
   let client: TypeSafe | undefined;
   let callout: CalloutState = { status: "healthy" };
   let activeDownload: { line: string } | undefined;
   const hintController = createWardenS1HintController();
-  const getClient = (valid: ValidSessionRoute): TypeSafe =>
-    client ??= createTypeSafe({ backend: valid.backend, ...(valid.model === undefined ? {} : { model: valid.model }) });
+  const getClient = (valid: ValidSessionRoute): TypeSafe => {
+    if (priorAttempts >= DEFAULT_MAX_REQUESTS) throw new TypeSafeIntegrationError("budget", "Session attempt limit reached.");
+    return client ??= createTypeSafe({ backend: valid.backend, maxRequests: DEFAULT_MAX_REQUESTS - priorAttempts,
+      ...(valid.model === undefined ? {} : { model: valid.model }) });
+  };
   const notifyInfo = (ctx: ExtensionContext | undefined, text: string) => {
     try {
       if (ctx?.hasUI) ctx.ui.notify(text, "info");
@@ -291,7 +309,8 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
   };
 
   pi.on("session_start", async (_event, ctx) => {
-    consent = transitionConsent(consent, { type: "session_start", envEnabled: process.env.PI_TYPESAFE_ENABLED === "1" });
+    consent = transitionConsent(consent, { type: "session_start", envEnabled: route.status === "valid" && !route.config.protocol && process.env.PI_TYPESAFE_ENABLED === "1" });
+    priorAttempts = 0;
     client = undefined;
     callout = transitionCallout(callout, { type: "session_start" }).state;
     // An enabled extension with no usable key used to look exactly like a working one. Say it at startup; an
@@ -309,19 +328,24 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
 
   pi.registerEntryRenderer<Evaluation<Questions>>("typesafe-result", (entry, { expanded }) => new Text(entry.data ? format(entry.data, expanded) : "TypeSafe · no result", 0, 0));
 
-  const toolMaxInputBytes = route.status === "valid" && route.config.local ? LOCAL_MAX_INPUT_BYTES : DEFAULT_MAX_INPUT_BYTES;
+
 
   pi.registerTool({
     name: "typesafe_evaluate",
     label: "TypeSafe",
-    description: route.status === "valid"
-      ? `Evaluate supplied state with independent Choice, Score, and Noul questions in one ${route.config.label} request. Each question judges the whole state, so when several items are involved, put each item in a named state field (e.g. \`reports.r1\`) and ask one question per item per dimension (e.g. \`r1_owner\`, \`r2_owner\`), naming the field in the instructions; never aggregate several items into one question. ${route.consent.text} Requires operator opt-in via /typesafe enable or PI_TYPESAFE_ENABLED=1. Limit: 32 questions, ${toolMaxInputBytes / 1024} KiB JSON, ${DEFAULT_MAX_REQUESTS} attempts per session; no retries.`
-      : `Evaluate supplied state with TypeSafe. Unavailable: ${route.error} Fix or unset ${BACKEND_ENV} before calling this tool.`,
-    promptSnippet: route.status === "valid"
+    get description() {
+      const toolMaxInputBytes = route.status === "valid" && route.config.local ? LOCAL_MAX_INPUT_BYTES : DEFAULT_MAX_INPUT_BYTES;
+      return route.status === "valid"
+      ? `Evaluate supplied state with independent Choice, Score, and Noul questions in one ${route.config.label} request. Each question judges the whole state, so when several items are involved, put each item in a named state field (e.g. \`reports.r1\`) and ask one question per item per dimension (e.g. \`r1_owner\`, \`r2_owner\`), naming the field in the instructions; never aggregate several items into one question. ${route.consent.text} Requires operator opt-in via /typesafe enable${route.config.protocol ? "" : " or PI_TYPESAFE_ENABLED=1"}. Limit: 32 questions, ${toolMaxInputBytes / 1024} KiB JSON, ${DEFAULT_MAX_REQUESTS} attempts per session; no retries.`
+      : `Evaluate supplied state with TypeSafe. Unavailable: ${route.error} Fix or unset ${BACKEND_ENV} before calling this tool.`;
+    },
+    get promptSnippet() {
+      return route.status === "valid"
       ? (route.config.local
         ? `Ask batched structured questions with ${route.config.label} (local 127.0.0.1 daemon; operator opt-in required)`
         : `Ask batched structured questions with ${route.config.label} (external service; operator opt-in required)`)
-      : `TypeSafe unavailable: invalid ${BACKEND_ENV} configuration`,
+      : `TypeSafe unavailable: invalid ${BACKEND_ENV} configuration`;
+    },
     promptGuidelines: [
       // The payload shape is what models get wrong on the first call; the same sample the playground edits is the cheapest way to show it.
       // Every session pays for this line on every tool listing, so the sample stays short.
@@ -343,6 +367,8 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
       try {
         // The tool admits through the same rule as the library; evaluate() re-runs it idempotently.
         const request = prepareEvaluationRequest(params, { maxInputBytes, limits: validRoute.config.limits });
+        if (validRoute.config.protocol && request.model !== undefined && request.model !== validRoute.sentModel)
+          throw new TypeSafeIntegrationError("configuration", "Ask the operator to select and enable this model first.");
         const result = await getClient(validRoute).evaluate(request, signal ? { signal } : {});
         callout = transitionCallout(callout, { type: "evaluate_succeeded" }).state;
         return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
@@ -378,8 +404,11 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
     },
   });
 
-  const actions = ["login", "logout", "setup", "status", "enable", "disable", "test", "playground", "model", "help"];
+  const actions = ["login", "logout", "setup", "status", "enable", "disable", "test", "playground", "model", "models", "provider", "providers", "help"];
   const cloudBackends = (Object.keys(DECISIONS_BACKENDS) as TypeSafeBackend[]).filter(name => !DECISIONS_BACKENDS[name].local);
+  const aliases = () => {
+    try { return providerNames(); } catch { return []; } // /providers reports invalid configuration.
+  };
   const modelSubcommands = ["status", "download"] as const;
   pi.registerCommand("typesafe", {
     description: "TypeSafe login, consent, local Warden-S1 model, usage, sample test, and JSON playground",
@@ -387,12 +416,16 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
       const [verb, ...rest] = prefix.split(/\s+/);
       if (rest.length && (verb === "login" || verb === "logout")) {
         const typed = rest.join(" ");
-        const names = cloudBackends.filter(name => name.startsWith(typed));
+        const names = [...cloudBackends, ...aliases()].filter(name => name.startsWith(typed));
         return names.length ? names.map(name => ({ value: `${verb} ${name}`, label: name })) : null;
+      }
+      if (rest.length && verb === "provider") {
+        const choices = ["add", ...[...Object.keys(DECISIONS_BACKENDS), ...aliases()].map(name => "use " + name)];
+        return choices.filter(item => item.startsWith(rest.join(" "))).map(item => ({value: "provider " + item, label: item}));
       }
       if (rest.length && verb === "model") {
         const typed = rest.join(" ");
-        const subs = modelSubcommands.filter(sub => sub.startsWith(typed));
+        const subs = [...modelSubcommands, ...Object.keys(route.status === "valid" ? route.config.models ?? {} : {})].filter(sub => sub.startsWith(typed));
         return subs.length ? subs.map(sub => ({ value: `model ${sub}`, label: sub })) : null;
       }
       const matches = actions.filter(action => action.startsWith(prefix)).map(action => ({ value: action, label: action }));
@@ -412,8 +445,54 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
         return;
       }
       if (action === "help" || !actions.includes(action)) {
-        const usageLine = `Usage: /typesafe login | logout | setup | status | enable | disable | test | playground | model [status | download] | help. login and logout take a cloud backend name: ${backendChoices}. Set ${BACKEND_ENV}=warden-s1 for local offline evaluations.`;
+        const usageLine = `Usage: /typesafe login | logout | setup | status | enable | disable | test | playground | model [status | download | <id>] | providers | provider add [alias] | provider use <name> [model] | models | help. login and logout take a cloud backend name: ${backendChoices}. Set ${BACKEND_ENV}=warden-s1 for local offline evaluations.`;
         report(withOptionalLines(usageLine, WARDEN_S1_CREDIT), action === "help" ? "info" : "warning");
+        return;
+      }
+      const selectModel = action === "model" && backendArg && !["status", "download"].includes(backendArg);
+      if (action === "provider" || action === "providers" || action === "models" || selectModel) {
+        try {
+          if (action === "providers") {
+            report([...Object.keys(DECISIONS_BACKENDS), ...providerNames()].join(", "));
+            return;
+          }
+          if (!ctx.hasUI) { report("Provider management requires interactive Pi.", "warning"); return; }
+          if (action === "models") {
+            if (route.status === "invalid") { report(route.error, "warning"); return; }
+            const listing = route;
+            const { config, sentModel } = listing;
+            const listed = [sentModel, ...Object.keys(config.models ?? {})];
+            if (!config.protocol || config.modelsPath) {
+              if (!config.local && !await ctx.ui.confirm("Request model list?", `Send credentials to ${config.host}${config.modelsPath ?? "/v1/models"}?`)) return;
+              if (route !== listing) return;
+              listed.push(...await getClient(listing).listModels());
+              if (route !== listing) return;
+            }
+            report([...new Set(listed)].join(", ") + ". You can also enter an unlisted model ID.");
+            return;
+          }
+          if (action === "provider" && backendArg === "add") {
+            const alias = rest[1] ?? (await ctx.ui.input("Provider alias"))?.trim();
+            if (!alias) return;
+            const json = await ctx.ui.editor("Provider JSON · keyEnv names an environment variable. Never paste a key.", JSON.stringify({
+              host: "https://example.org", path: "/v1/systemone", protocol: "systemone", keyEnv: "MY_DECISION_KEY"
+            }, null, 2));
+            if (json === undefined) return;
+            addProvider(alias, json);
+            report(`Saved ${alias}. Select with /typesafe provider use ${alias} [model].`);
+            return;
+          }
+          const alias = selectModel && route.status === "valid" ? route.config.name ?? route.config.label
+            : backendArg === "use" ? rest[1] : undefined;
+          if (!alias) { report("Usage: /typesafe provider use <alias> [model]", "warning"); return; }
+          const selected = selectModel ? (backendArg === "use" && rest[1] ? rest[1] : backendArg) : rest[2];
+          const next = resolveSessionRoute({ [BACKEND_ENV]: alias, [MODEL_ENV]: selected });
+          if (next.status === "invalid") { report(next.error, "warning"); return; }
+          resetClient();
+          route = next;
+          consent = { status: "disabled" };
+          report(`${backendLine(next)} Model: ${next.sentModel}. Run /typesafe enable to allow tool calls.`);
+        } catch (error) { report(safeError(error).message, "error"); }
         return;
       }
       if (action === "model") {
@@ -497,8 +576,8 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
         const spend = client?.getSpend();
         const readiness = deriveSessionReadiness({ route, consent, spend });
         const session = spend
-          ? `Session ${spend.session.requestsStarted}/${DEFAULT_MAX_REQUESTS} attempts, ${spend.session.requestsSucceeded} successful, ${spend.session.requestsFailed} failed, ${spend.session.inputTokens} input tokens (~$${spend.session.estimatedUsd.toFixed(4)}).`
-          : `Session 0/${DEFAULT_MAX_REQUESTS} attempts; no client yet in this session.`;
+          ? `Session ${priorAttempts + spend.session.requestsStarted}/${DEFAULT_MAX_REQUESTS} attempts, ${spend.session.requestsSucceeded} successful, ${spend.session.requestsFailed} failed, ${spend.session.inputTokens} input tokens (~$${spend.session.estimatedUsd.toFixed(4)}).`
+          : `Session ${priorAttempts}/${DEFAULT_MAX_REQUESTS} attempts; no client yet for this route.`;
         const today = spend
           ? `Today ${spend.today.requestsStarted} requests (${spend.today.requestsSucceeded} ok, ${spend.today.requestsFailed} failed), ${spend.today.inputTokens} input tokens, ~$${spend.today.estimatedUsd.toFixed(4)}.`
           : "";
@@ -544,7 +623,8 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
       try {
         // A backend the command names, or this session's own backend when it names none, so the commands act on
         // what judgments actually use. resolveBackend refuses a name the registry does not know.
-        const spec: TypeSafeBackend = backendArg === undefined ? route.backend : backendArg as TypeSafeBackend;
+        const activeName = route.config.name ?? route.config.label;
+        const spec = backendArg === undefined || backendArg === activeName ? route.backend : providerBackend(backendArg);
         const config = resolveBackend(spec);
         const isActive = spec === route.backend;
         if (action === "logout") {
@@ -556,7 +636,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           const env = process.env[config.keyEnv]?.trim();
           clearAuthState(spec);
           if (isActive) {
-            client = undefined;
+            resetClient();
           }
           consent = transitionConsent(consent, { type: "logout", isActive, hasEnvKey: Boolean(env) });
           const tail = env
@@ -591,7 +671,13 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
             report(`${config.keyEnv} is set in the environment and takes precedence over a stored key. Unset it before using /typesafe login.`, "warning");
             return;
           }
-          const login = await loginWithPrompt(ctx, { backend: spec });
+          const loginModel = isActive ? route.sentModel : config.defaultModel;
+          if (config.protocol) {
+            if (!loginModel) { report("Select a provider and model before logging in.", "warning"); return; }
+            const target = config.host + (config.modelsVerifyKey ? config.modelsPath : config.path);
+            if (!await ctx.ui.confirm("Verify provider key?", `${target} (${config.protocol}). ${config.modelsVerifyKey ? "Request the model list." : "One evaluation using " + loginModel + " may incur charges."}`)) return;
+          }
+          const login = await loginWithPrompt(ctx, { backend: typeof spec === "object" && loginModel ? { ...spec, defaultModel: loginModel } : spec });
           if (login === undefined) {
             const hint = action === "setup" && !route.config.local
               ? hintController.consume({ kind: "missing_cloud_key", backend: route.backend })
@@ -600,13 +686,13 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
             return;
           }
           if (isActive) {
-            client = undefined;
+            resetClient();
             callout = transitionCallout(callout, { type: "login_succeeded" }).state;
           }
           const proof = login.models === undefined ? "verified with one request" : `verified (${login.models} model${login.models === 1 ? "" : "s"} available)`;
           const nextStep = isActive
             ? (consent.status === "enabled" ? "" : " Run /typesafe enable to allow agent tool calls.")
-            : ` ${BACKEND_ENV} is ${route.backend}; set it to ${config.name} to send judgments there.`;
+            : ` ${BACKEND_ENV} is ${activeName}; set it to ${config.name ?? config.label} to send judgments there.`;
           report(`${config.label} key ${proof} and saved to ${login.path} with owner-only permissions.${nextStep}`);
           return;
         }
@@ -640,12 +726,14 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
             }
             if (readiness.auth.kind === "unusable") { report(`The stored key cannot be used. ${readiness.auth.reason}`, "warning"); return; }
           }
-          if (await ctx.ui.confirm("Enable TypeSafe for this session?", route.consent.text)) {
+          const enabling = route;
+          if (await ctx.ui.confirm("Enable TypeSafe for this session?", route.consent.text) && route === enabling) {
             consent = transitionConsent(consent, { type: "enable" });
             report(`TypeSafe enabled. Up to ${DEFAULT_MAX_REQUESTS} attempts in this session; /typesafe disable stops future agent calls.`);
           }
           return;
         }
+        const sending = route;
         let request = sample;
         if (action === "playground") {
           const text = await ctx.ui.editor("TypeSafe request JSON · edit state and questions", JSON.stringify(sample, null, 2));
@@ -654,7 +742,9 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
         }
         const maxInputBytes = route.config.local ? LOCAL_MAX_INPUT_BYTES : DEFAULT_MAX_INPUT_BYTES;
         const validated = prepareEvaluationRequest(request, { maxInputBytes, limits: route.config.limits });
-        if (!await ctx.ui.confirm("Send this TypeSafe request?", route.consent.text)) return;
+        if (sending !== route) return;
+        const disclosure = validated.model ? consentFor(route.backend, validated.model) : route.consent;
+        if (!await ctx.ui.confirm("Send this TypeSafe request?", disclosure.text) || route !== sending) return;
         const result = await getClient(route).evaluate(validated);
         callout = transitionCallout(callout, { type: "evaluate_succeeded" }).state;
         // Playground results stay out of LLM context; the agent tool returns its own results normally.

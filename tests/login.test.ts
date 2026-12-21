@@ -31,7 +31,7 @@ before(async () => {
       modelListCalls++;
       return Response.json({ models: [{ name: "jev-latest", description: "", release_date: "2026-01-01" }, { name: "jev-preview", description: "", release_date: "2026-01-01" }] });
     }
-    if (String(input).includes("openrouter.ai/api/alpha/decisions")) {
+    if (String(input).includes("openrouter.ai/api/v1/decisions")) {
       decisionCalls++;
       return Response.json({ model: "typesafe/jev-1.13", answers: { key: { type: "noul", noul: 0.99 } }, usage: { input_tokens: 10, output_tokens: 0 } });
     }

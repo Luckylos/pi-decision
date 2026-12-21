@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomicSync } from "./atomic.js";
-import type { TypeSafeBackend } from "./backends.js";
+import type { BackendSpec } from "./backends.js";
 import { piTypesafeDir } from "./credentials.js";
 
 export const WARDEN_S1_HINT =
@@ -20,7 +20,7 @@ export type WardenS1HintTriggerKind =
 
 export interface WardenS1HintTrigger {
   readonly kind: WardenS1HintTriggerKind;
-  readonly backend: TypeSafeBackend;
+  readonly backend: BackendSpec;
 }
 
 export interface WardenS1HintTransition {

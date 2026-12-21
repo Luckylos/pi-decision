@@ -3,7 +3,7 @@ import type { Evaluation, EvaluationOptions, TypeSafe } from "./client.js";
 import { TypeSafeIntegrationError, attachErrorDisposition } from "./errors.js";
 import type { IntegrationErrorCode } from "./errors.js";
 
-/** Anything with pi-typesafe's `evaluate`: the real client in a session, a stub in tests. */
+/** Anything with pi-decision's `evaluate`: the real client in a session, a stub in tests. */
 export type Judge = Pick<TypeSafe, "evaluate">;
 
 /** Default per-ask deadline; matches the client's own request timeout. */
@@ -32,7 +32,7 @@ export type AskAnswer<Q extends Questions> =
   | { readonly ok: false; readonly error: string; readonly errorCode?: IntegrationErrorCode };
 
 /**
- * One typed Jev request that never throws: a failure comes back as `{ ok: false }` with pi-typesafe's own message
+ * One typed Jev request that never throws: a failure comes back as `{ ok: false }` with pi-decision's own message
  * (which carries no upstream body, header, key, or submitted state) and its code, so a caller can stop asking after a
  * `budget` error. The per-ask timeout is merged into the caller's signal, so either can cancel the request.
  *

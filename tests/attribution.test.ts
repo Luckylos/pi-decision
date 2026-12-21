@@ -16,7 +16,7 @@ const ATTRIBUTION_HEADERS = ["http-referer", "x-openrouter-title", "x-openrouter
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 before(() => {
   // The default ledger and auth state land in a temporary directory, never the developer's own.
-  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-typesafe-attribution-"));
+  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-decision-attribution-"));
 });
 after(() => {
   if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
@@ -35,14 +35,14 @@ function recording(): { fetch: (url: string, init?: RequestInit) => Promise<Resp
   };
 }
 
-test("OpenRouter's judgment request and model list both name pi-typesafe by default", async () => {
+test("OpenRouter's judgment request and model list both name pi-decision by default", async () => {
   const { fetch, sent } = recording();
   const client = createTypeSafe({ apiKey, backend: "openrouter", fetch });
   await client.evaluate(sample());
   await client.listModels();
-  const expected = { "http-referer": "https://github.com/DevMortimer/pi-typesafe", "x-openrouter-title": "pi-typesafe", "x-openrouter-categories": "cli-agent" };
+  const expected = { "http-referer": "https://github.com/Luckylos/pi-decision", "x-openrouter-title": "pi-decision", "x-openrouter-categories": "cli-agent" };
   assert.deepEqual(sent, [
-    { url: "https://openrouter.ai/api/alpha/decisions", headers: expected },
+    { url: "https://openrouter.ai/api/v1/decisions", headers: expected },
     { url: `https://openrouter.ai${DECISIONS_BACKENDS.openrouter.modelsPath}`, headers: expected },
   ]);
   // The headers name the app, never the key or what was submitted.

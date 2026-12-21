@@ -15,8 +15,8 @@ export interface Attribution {
   readonly hidden?: boolean;
 }
 
-/** What a client sends when the caller names no app: pi-typesafe itself, which runs inside Pi, a coding agent in the terminal. */
-const DEFAULT_ATTRIBUTION: Attribution = { url: "https://github.com/DevMortimer/pi-typesafe", title: "pi-typesafe", categories: ["cli-agent"] };
+/** What a client sends when the caller names no app: pi-decision itself, which runs inside Pi, a coding agent in the terminal. */
+const DEFAULT_ATTRIBUTION: Attribution = { url: "https://github.com/Luckylos/pi-decision", title: "pi-decision", categories: ["cli-agent"] };
 
 const FIELDS = new Set(["url", "title", "categories", "hidden"]);
 const MAX_CATEGORIES = 2;
@@ -48,7 +48,7 @@ function validUrl(value: string): boolean {
 }
 
 /**
- * The OpenRouter app-attribution headers for `attribution`, or for pi-typesafe when it is omitted. A caller's value
+ * The OpenRouter app-attribution headers for `attribution`, or for pi-decision when it is omitted. A caller's value
  * replaces the default whole: a field it leaves out is not sent. Messages never quote a caller value, because a URL
  * can carry credentials in its user info.
  */

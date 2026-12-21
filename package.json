@@ -1,16 +1,16 @@
 {
-  "name": "pi-typesafe",
+  "name": "pi-decision",
   "version": "0.19.1",
-  "description": "TypeSafe AI (Jev) decisions for Pi: batched Choice/Score/Noul evaluation tool, terminal playground, and a typed API other extensions build on.",
+  "description": "Multi-provider decisions for Pi with batched Choice, Score and Noul evaluation, a terminal playground and a typed API.",
   "type": "module",
   "license": "MIT",
   "author": "Ryan Gapac",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DevMortimer/pi-typesafe.git"
+    "url": "git+https://github.com/Luckylos/pi-decision.git"
   },
-  "homepage": "https://github.com/DevMortimer/pi-typesafe#readme",
-  "bugs": "https://github.com/DevMortimer/pi-typesafe/issues",
+  "homepage": "https://github.com/Luckylos/pi-decision#readme",
+  "bugs": "https://github.com/Luckylos/pi-decision/issues",
   "funding": "https://github.com/sponsors/DevMortimer",
   "keywords": [
     "pi-package",
@@ -56,7 +56,7 @@
     "extensions": [
       "./extensions/index.js"
     ],
-    "image": "https://raw.githubusercontent.com/DevMortimer/pi-typesafe/main/docs/preview.png"
+    "image": "https://raw.githubusercontent.com/Luckylos/pi-decision/main/docs/preview.png"
   },
   "omp": {
     "extensions": ["./extensions/omp.js"]

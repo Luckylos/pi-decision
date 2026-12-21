@@ -401,7 +401,7 @@ test("known backend is called at its full request URL", async () => {
   // A host does not identify the endpoint: openrouter.ai answers the SDK's own /v1/systemone with an HTML page and status 200.
   const backends = [
     ["typesafe", "https://api.typesafe.ai/v1/systemone"],
-    ["openrouter", "https://openrouter.ai/api/alpha/decisions"],
+    ["openrouter", "https://openrouter.ai/api/v1/decisions"],
   ] as const;
   for (const [backend, expected] of backends) {
     let capturedUrl = "";
@@ -418,7 +418,7 @@ test("known backend is called at its full request URL", async () => {
 test("listModels asks each backend for its own model list", async () => {
   const backends = [
     ["typesafe", "https://api.typesafe.ai/v1/models", { models: [{ name: "jev-latest" }] }, ["jev-latest"]],
-    ["openrouter", "https://openrouter.ai/api/v1/models?endpoints=%2Fapi%2Falpha%2Fdecisions&model_authors=typesafe", { data: [{ id: "vendor/model", name: "Vendor: Model" }] }, ["vendor/model"]],
+    ["openrouter", "https://openrouter.ai/api/v1/models?endpoints=%2Fapi%2Fv1%2Fdecisions&model_authors=typesafe", { data: [{ id: "vendor/model", name: "Vendor: Model" }] }, ["vendor/model"]],
   ] as const;
   for (const [backend, expectedUrl, wire, expected] of backends) {
     let capturedUrl = "";
@@ -455,11 +455,11 @@ test("OpenRouter's model list asks for TypeSafe's models on the Decisions path, 
   assert.deepEqual(models, ["typesafe/jev-1.14", "~typesafe/jev-latest", "typesafe/jev-1.13"]);
   const list = new URL(sent[0]?.url ?? "");
   assert.equal(`${list.origin}${list.pathname}`, "https://openrouter.ai/api/v1/models");
-  assert.equal(list.searchParams.get("endpoints"), "/api/alpha/decisions");
+  assert.equal(list.searchParams.get("endpoints"), "/api/v1/decisions");
   assert.equal(list.searchParams.get("endpoints"), DECISIONS_BACKENDS.openrouter.path);
   assert.equal(list.searchParams.get("model_authors"), "typesafe");
   for (const model of models) await client.evaluate({ ...sample(), model });
-  assert.deepEqual(sent.slice(1), models.map(model => ({ url: "https://openrouter.ai/api/alpha/decisions", model })));
+  assert.deepEqual(sent.slice(1), models.map(model => ({ url: "https://openrouter.ai/api/v1/decisions", model })));
 });
 
 test("a model list without the backend's declared field keeps the SDK's own shape error", async () => {
@@ -526,7 +526,7 @@ test("the model in the request body is the backend's own id form", async () => {
     await client.evaluate(sample());
     assert.equal(sentModel, expected);
     // OpenRouter judgments travel to its own decisions path, so the mapped id is proven on the wire that uses it.
-    assert.equal(sentUrl, backend === "openrouter" ? "https://openrouter.ai/api/alpha/decisions" : "https://api.typesafe.ai/v1/systemone");
+    assert.equal(sentUrl, backend === "openrouter" ? "https://openrouter.ai/api/v1/decisions" : "https://api.typesafe.ai/v1/systemone");
   }
 });
 

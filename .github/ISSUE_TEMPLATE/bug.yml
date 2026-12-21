@@ -13,7 +13,7 @@ body:
     id: steps
     attributes:
       label: Smallest sequence that reproduces it
-      description: Commands and prompts in order. A fresh `pi` with only pi-typesafe loaded is ideal.
+      description: Commands and prompts in order. A fresh `pi` with only pi-decision loaded is ideal.
     validations:
       required: true
   - type: textarea
@@ -28,12 +28,12 @@ body:
     id: error
     attributes:
       label: Error text
-      description: Exactly as Pi showed it. pi-typesafe errors carry a code (configuration, network, http, budget, validation) and never a response body; if you see one, that is itself a bug.
+      description: Exactly as Pi showed it. pi-decision errors carry a code (configuration, network, http, budget, validation) and never a response body; if you see one, that is itself a bug.
       render: text
   - type: input
     id: versions
     attributes:
       label: Versions and platform
-      placeholder: "pi-typesafe 0.4.0, pi 0.85.1, macOS 15 / node 22"
+      placeholder: "pi-decision 0.4.0, pi 0.85.1, macOS 15 / node 22"
     validations:
       required: true

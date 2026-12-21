@@ -337,6 +337,62 @@ async function reloadExtension(): Promise<{ command: RegisteredCommand; tool: Re
   return { command: scopedCommand, tool: scopedTool };
 }
 
+
+test("operator adds, logs in, tests and enables an unregistered provider in the native Pi loader", async () => {
+  const previousDir = process.env.PI_CODING_AGENT_DIR;
+  const isolated = await mkdtemp(join(tmpdir(), "agent-"));
+  process.env.PI_CODING_AGENT_DIR = isolated;
+  const scoped = await reloadExtension();
+  const run = (args: string) => Reflect.apply(scoped.command.handler, scoped.command, [args, ctx]);
+  editorText = JSON.stringify({host:"https://custom.invalid",path:"/judge",protocol:"systemone",keyEnv:"TEAM_JUDGE_KEY",
+    modelsPath:"/models", models:{"~Team/X:free":{stateFormat:"trajectory"}}});
+  customResult = "synthetic_team_test_12345678";
+  confirmResult = true;
+  try {
+    await run("provider add demo");
+    await run("provider use demo ~Team/X:free");
+    await run("status");
+    assert.match(notices.at(-1)!, /custom\.invalid\/judge/);
+    await withFetch(async (_,init) => {
+      const body = JSON.parse(String(init?.body));
+      const answers = Object.fromEntries(Object.entries(body.questions as Record<string,{type:string}>).map(([id,q])=>[id,
+        q.type==="choice" ? {type:"choice",choice:"billing",confidence:1,probabilities:{billing:1,technical:0,other:0}} :
+        q.type==="score" ? {type:"score",score:0,legend:body.questions[id].criteria,confidence:1,probabilities:{0:1,1:0,2:0}} :
+        {type:"noul",noul:0.8}]));
+      return Response.json({model:body.model,answers,usage:{input_tokens:5,output_tokens:1}});
+    }, async (urls,bodies) => {
+      await run("login demo");
+      assert.match(notices.at(-1)!, /verified/);
+      await run("test");
+      await run("status");
+      assert.match(notices.at(-1)!, /1 successful/);
+      await run("enable");
+      assert.equal((await runScopedTool(scoped.tool)).details.answers.yes.noul,0.8);
+      await run("model Unlisted");
+      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      const switchDuringConfirmation = { ...ui, confirm: async () => {
+        await run("provider use typesafe");
+        return true;
+      } };
+      await Reflect.apply(scoped.command.handler, scoped.command, ["models", { ...ctx, ui: switchDuringConfirmation }]);
+      await run("provider use demo ~Team/X:free");
+      assert.deepEqual(urls, Array(3).fill("https://custom.invalid/judge"));
+      for(const raw of bodies) {
+        const body = JSON.parse(raw);
+        assert.equal(body.model,"~Team/X:free");
+        assert.equal(body.state[0].role,"user");
+      }
+    });
+  } finally {
+    await run("logout");
+    assert.equal(existsSync(join(isolated, "pi-typesafe", "auth.json")), false);
+    if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousDir;
+    await rm(isolated, { recursive: true, force: true });
+    editorText = customResult = undefined;
+  }
+});
+
 /** Run a call on a reloaded instance's own tool, which has its own resolved backend. */
 const runScopedTool = (scopedTool: RegisteredTool) => Reflect.apply(scopedTool.definition.execute, scopedTool.definition, [
   "test-call", { state: "synthetic", questions: { yes: { type: "noul", instructions: "Is this synthetic?" } } }, undefined, undefined, ctx,

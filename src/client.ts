@@ -1,5 +1,6 @@
 import { TypeSafeClient } from "@typesafe-ai/sdk";
 import type { Fetch, Questions, SystemOneRequest, SystemOneResult } from "@typesafe-ai/sdk";
+import { encodeRequest, decodeResponse } from "./protocols.js";
 import { attributionHeaders } from "./attribution.js";
 import type { Attribution } from "./attribution.js";
 import { recordAuthFailure, recordAuthVerified } from "./auth.js";
@@ -32,13 +33,27 @@ const SDK_MODELS_PATH = "/v1/models";
  * Send the SDK's fixed paths to the backend's own, preserving any caller-supplied transport. A backend that serves
  * its model list under another path also gets that list renamed to the field the SDK reads.
  */
-function backendFetch(backend: BackendConfig, inner: Fetch = fetch): Fetch {
+function backendFetch(backend: ResolvedBackend, maxInputBytes: number, inner: Fetch = fetch): Fetch {
   const { path, modelsPath, modelsField } = backend;
   return async (input, init) => {
     const url = String(input);
-    const models = (modelsPath !== undefined || modelsField !== undefined) && url.includes(SDK_MODELS_PATH);
-    const rewrite = models ? modelsPath : path;
-    const response = await inner(rewrite === undefined ? url : url.replace(models ? SDK_MODELS_PATH : SDK_PATH, rewrite), init);
+    const models = url === backend.host + SDK_MODELS_PATH;
+    const target = (models ? modelsPath : path) ?? (models ? SDK_MODELS_PATH : SDK_PATH);
+    let request: Record<string, unknown> | undefined;
+    if (backend.protocol && !models) {
+      request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const format = backend.models?.[String(request.model)]?.stateFormat;
+      const body = JSON.stringify(encodeRequest(backend.protocol, request, format));
+      assertWithinByteLimit(body, maxInputBytes);
+      init = { ...init, body };
+    }
+    const response = await inner(backend.host + target, backend.name ? init : { ...init, redirect: "error" });
+    if (request && backend.protocol && response.ok) {
+      let wire: unknown;
+      try { wire = await response.json(); }
+      catch { throw new TypeSafeIntegrationError("response", "Invalid decision response JSON."); }
+      return Response.json(decodeResponse(backend.protocol, wire, request));
+    }
     return models && modelsField !== undefined ? translateModels(response, backend) : response;
   };
 }
@@ -134,7 +149,7 @@ export interface TypeSafeOptions {
   usdPerMTok?: number;
   /** The usage ledger; defaults to the store next to the key. Injected by tests. */
   ledger?: UsageLedger;
-  /** How OpenRouter's app attribution names your app; sent only to the `openrouter` backend. Default: pi-typesafe. Validated on every backend. */
+  /** How OpenRouter's app attribution names your app; sent only to the `openrouter` backend. Default: pi-decision. Validated on every backend. */
   attribution?: Attribution;
   /** Transport injection for extension authors and offline tests. */
   fetch?: Fetch;
@@ -151,6 +166,8 @@ export type Evaluation<Q extends Questions> = SystemOneResult<Q> & {
   readonly id?: string;
   /** The provider that served the request, such as `TypeSafe` on OpenRouter; absent when the backend sends none, or none that validates. */
   readonly provider?: string;
+  /** Provider-reported cost. Omitted when the actual charge is unknown. */
+  readonly reportedCostUsd?: number;
   readonly elapsedMs: number;
 };
 
@@ -430,7 +447,7 @@ export function createTypeSafe(options: TypeSafeOptions = {}): TypeSafe {
   const localTransport = backend.local && options.fetch === undefined ? createLocalWardenS1Transport() : undefined;
   const baseFetch = localTransport ? localTransport.fetch : options.fetch;
   // A backend with its own paths or model list fields gets a transport that rewrites them; the default backend keeps the caller's.
-  const routed = backend.path !== undefined || backend.modelsPath !== undefined || backend.modelsField !== undefined ? backendFetch(backend, baseFetch) : baseFetch;
+  const routed = backend.name === undefined || backend.path !== undefined || backend.modelsPath !== undefined || backend.modelsField !== undefined ? backendFetch(backend, maxInputBytes, baseFetch) : baseFetch;
   // One wrapper ahead of both, so the backend's paths and the caller's own transport are covered; on Node the transport stays as it was.
   const transport = BUN_VERSION === undefined ? routed : readableTransport(routed ?? fetch);
   // The caller's input is validated as written, then mapped to the backend's id form; omitting it sends the backend's
@@ -526,11 +543,14 @@ export function createTypeSafe(options: TypeSafeOptions = {}): TypeSafe {
     },
     async listModels(callOptions: Pick<EvaluationOptions, "signal"> = {}): Promise<string[]> {
       try {
+        const configured = backend.protocol ? [model, ...Object.keys(backend.models ?? {})] : [];
+        if (backend.protocol && !backend.modelsPath) return [...new Set(configured)];
         const models = await client.models.list(callOptions.signal === undefined ? {} : { signal: callOptions.signal });
         if (!Array.isArray(models)) throw new TypeSafeIntegrationError("response", `${backend.label} returned an unexpected model list.`);
         // A backend that serves its list publicly accepts any key, so a success there proves nothing about one.
         if (backend.modelsVerifyKey) syncAuth({ type: "verified" });
-        return models.map(card => card?.name).filter((name): name is string => typeof name === "string" && name.length > 0 && name.length <= 100);
+        const names = models.map(card => card?.name).filter((name): name is string => typeof name === "string" && name.length > 0 && name.length <= 100 && !/[\x00-\x1f\x7f]/.test(name));
+        return backend.protocol ? [...new Set([...configured, ...names])] : names;
       } catch (error) {
         throw safeError(error, backend);
       }
@@ -569,12 +589,14 @@ export function createTypeSafe(options: TypeSafeOptions = {}): TypeSafe {
         const inputTokens = result.usage.input_tokens ?? 0;
         const outputTokens = result.usage.output_tokens ?? 0;
         // What the backend billed, where it says so; else the estimate. Unrounded: a small request must still count toward the cap.
-        const cost = (backend.reportsCost === true ? reportedUsd(result.usage) : undefined) ?? (inputTokens * rateFor(sentModel)) / 1e6;
+        const reportedCostUsd = backend.reportsCost ? reportedUsd(result.usage) : undefined;
+        const cost = reportedCostUsd ?? (inputTokens * rateFor(sentModel)) / 1e6;
         attempt.succeed(inputTokens, outputTokens, cost);
         syncAuth({ type: "verified" });
         const { id, provider } = result as { id?: unknown; provider?: unknown };
         return {
           ...responseIdentity(id, provider),
+          ...(backend.protocol && reportedCostUsd !== undefined ? { reportedCostUsd } : {}),
           model: result.model,
           answers: result.answers,
           usage: result.usage,

@@ -2,7 +2,7 @@ import { TypeSafeIntegrationError } from "./errors.js";
 
 /**
  * OpenRouter's trace keys for one request, forwarded to the observability destinations configured in its Broadcast
- * settings (https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-questions-and-answers-request).
+ * settings (https://openrouter.ai/docs/api/api-reference/decisions/submit-a-decisions-request).
  * Sent only to the `openrouter` backend, in the request body's `trace`.
  */
 export interface Trace {

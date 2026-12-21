@@ -18,7 +18,7 @@ export type KeySituation =
   | { readonly kind: "missing" }
   | { readonly kind: "unusable"; readonly path: string; readonly reason: string };
 
-/** Mirrors Pi's agent directory rule; every pi-typesafe file lives in this one directory. */
+/** Mirrors Pi's agent directory rule; every pi-decision file lives in this one directory. */
 export function piTypesafeDir(): string {
   const configured = process.env.PI_CODING_AGENT_DIR?.trim();
   const agentDir = configured
@@ -44,6 +44,7 @@ export function normalizeApiKey(value: unknown): string {
 /** Where a stored key belongs: the registry name, or an endpoint's `keyEnv`. Environment variables still win. */
 export function credentialId(backend: BackendSpec = DEFAULT_BACKEND): string {
   const config = resolveBackend(backend);
+  if (config.protocol) return JSON.stringify([config.label, config.host, config.path, config.modelsPath, config.protocol, config.keyEnv]);
   return config.name ?? config.keyEnv;
 }
 
