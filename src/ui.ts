@@ -6,7 +6,7 @@ import type { BackendSpec } from "./backends.js";
 import { promptForApiKey } from "./key-prompt.js";
 import { loginWithPrompt as login, ensureApiKey as ensure } from "./login.js";
 
-export function loginWithPrompt(ctx: ExtensionCommandContext, options: { backend?: BackendSpec } = {}) {
+export function loginWithPrompt(ctx: ExtensionCommandContext, options: { backend?: BackendSpec; canVerify?: () => boolean } = {}) {
   return login(ctx, { ...options, prompt: label => promptForApiKey(ctx, label) });
 }
 

@@ -11,12 +11,10 @@ import { authState, authStatePath, clearAuthState, clearStoredApiKey, parseEvalu
 import type { AuthState, SpendReport } from "../src/index.js";
 import {
   deriveSessionReadiness,
-  initialConsent,
   resolveSessionRoute,
   transitionCallout,
-  transitionConsent,
 } from "../src/extension.js";
-import type { CalloutEvent, CalloutState, ConsentEvent, ConsentState } from "../src/extension.js";
+import type { CalloutEvent, CalloutState } from "../src/extension.js";
 
 let temporary: string;
 let extension: Extension;
@@ -101,6 +99,13 @@ test("Pi loads a tool, a slash command, and a result renderer without network ca
   assert.equal(tool.definition.exposure, "model-only");
   assert.doesNotMatch(JSON.stringify(tool.definition.parameters), /Jev|jev-latest/);
   assert.doesNotMatch(tool.definition.description + tool.definition.promptSnippet, /opt-in|TypeSafe|Jev/);
+  const { description, promptSnippet, promptGuidelines } = tool.definition;
+  const guidance = [description, promptSnippet, ...promptGuidelines ?? []].join("");
+  assert.ok(guidance.length <= 850, 'Static guidance length: ' + guidance.length);
+  assert.match(guidance, /explicitly requested/i);
+  assert.match(guidance, /never send secrets/i);
+  assert.match(guidance, /probabilities/);
+  assert.match(guidance, /not .*permission/i);
   const completions = await command.getArgumentCompletions?.("pla");
   assert.ok(completions?.some(item => item.value === "playground"));
   assert.ok(tool.definition.promptGuidelines?.some(text => /one question per item per dimension/.test(text)));
@@ -114,9 +119,22 @@ test("Pi loads a tool, a slash command, and a result renderer without network ca
   assert.ok(/named state field/.test(tool.definition.description));
 });
 
-test("default-disabled tool cannot submit data", async () => {
-  await assert.rejects(runTool(), /disabled/);
+test("manual requires a fresh decision and rejects headless calls even with the old environment switch", async () => {
+  process.env.PI_DECISION_ENABLED = "1";
+  confirmResult = false;
+  await assert.rejects(runTool(), /declined/);
+  assert.match(confirmTexts.at(-1)!, /jev-latest.*1 question.*KiB.*synthetic/s);
+  const before = confirmations;
+  await assert.rejects(runScopedTool(tool, { ...ctx, hasUI: false }), /interactive/);
+  assert.equal(confirmations, before);
   assert.equal(networkCalls, 0);
+  confirmResult = true;
+  for (const old of ["enable", "disable", "mode", "mode auto"]) {
+    await runCommand(old);
+    assert.match(notices.at(-1)!, /Usage/);
+  }
+  await runCommand("");
+  assert.match(notices.at(-1)!, /Mode: manual.*Per request.*Unknown/s);
 });
 
 test("setup and status never display the API key", async () => {
@@ -137,16 +155,16 @@ test("login refuses to shadow an environment key", async () => {
   assert.equal(modelListCalls, 0);
 });
 
-test("declining consent keeps the tool disabled", async () => {
+test("declining automatic access leaves manual confirmation in place", async () => {
   confirmResult = false;
-  await runCommand("enable");
-  await assert.rejects(runTool(), /disabled/);
+  await runCommand("on");
+  await assert.rejects(runTool(), /declined/);
   assert.equal(networkCalls, 0);
 });
 
 test("explicit consent enables the real registered tool and returns structured results", async () => {
   confirmResult = true;
-  await runCommand("enable");
+  await runCommand("on");
   const result = await runTool();
   assert.equal(result.details.answers.yes.noul, 0.9);
   assert.equal(networkCalls, 1);
@@ -161,11 +179,12 @@ test("explicit consent enables the real registered tool and returns structured r
   }
 });
 
-test("disable stops future calls without resetting usage", async () => {
-  await runCommand("disable");
+test("off stops future calls without resetting usage", async () => {
+  await runCommand("off");
   await assert.rejects(runTool(), /disabled/);
   await runCommand("status");
   assert.ok(notices.at(-1)?.includes("1/20 attempts"));
+  await runCommand("manual");
 });
 
 test("invalid playground JSON and cancellation do not submit data", async () => {
@@ -190,7 +209,7 @@ test("test command requires confirmation and does not enable agent calls", async
   confirmResult = false;
   await runCommand("test");
   assert.equal(networkCalls, 1);
-  await assert.rejects(runTool(), /disabled/);
+  await assert.rejects(runTool(), /declined/);
 });
 
 test("login verifies, stores with owner-only permissions, and never echoes the key", async () => {
@@ -217,25 +236,24 @@ test("login verifies, stores with owner-only permissions, and never echoes the k
   assert.ok(notices.at(-1)?.includes("configured via /decision login"));
   // The stored key powers the real tool after consent.
   confirmResult = true;
-  await runCommand("enable");
+  await runCommand("on");
   await runTool();
   assert.equal(networkCalls, 2);
   await runCommand("logout");
   assert.equal(existsSync(storedPath), false);
-  await assert.rejects(runTool(), /disabled/);
+  await assert.rejects(runTool(), /key/i);
   await runCommand("status");
   assert.ok(notices.at(-1)?.includes("TypeSafe key: missing"));
   process.env.TYPESAFE_API_KEY = "offline-test-key";
 });
 
-test("new sessions reset opt-in; headless opt-in is explicit", async () => {
+test("on persists across sessions after explicit confirmation", async () => {
   const handlers = extension.handlers.get("session_start");
   assert.ok(handlers?.length);
-  for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "new" }, ctx]);
-  await assert.rejects(runTool(), /disabled/);
-  process.env.PI_DECISION_ENABLED = "1";
+  await runCommand("on");
+
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
-  await runTool();
+  await runScopedTool(tool, { ...ctx, hasUI: false });
   assert.equal(networkCalls, 3);
   await runCommand("status");
   assert.ok(notices.at(-1)?.includes("1/20 attempts"));
@@ -243,7 +261,6 @@ test("new sessions reset opt-in; headless opt-in is explicit", async () => {
 
 test("an enabled session with no key announces that judgments will fail", async () => {
   delete process.env.TYPESAFE_API_KEY;
-  process.env.PI_DECISION_ENABLED = "1";
   const handlers = extension.handlers.get("session_start") ?? [];
   const before = notices.length;
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
@@ -258,7 +275,7 @@ test("an enabled session with no key announces that judgments will fail", async 
 });
 
 test("a rejected key is called out once per session and shows up in status", async () => {
-  process.env.PI_DECISION_ENABLED = "1";
+
   const handlers = extension.handlers.get("session_start") ?? [];
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   const before = notices.length;
@@ -280,7 +297,7 @@ test("a rejected key is called out once per session and shows up in status", asy
 
 test("a 403 is one refused request, never a dead key", async () => {
   clearAuthState();
-  process.env.PI_DECISION_ENABLED = "1";
+
   const handlers = extension.handlers.get("session_start") ?? [];
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   // The key was accepted before this session met the refusal.
@@ -304,7 +321,7 @@ test("a 403 is one refused request, never a dead key", async () => {
 });
 
 test("the registered tool admits the same near-miss aliases as the library", async () => {
-  process.env.PI_DECISION_ENABLED = "1";
+
   const handlers = extension.handlers.get("session_start");
   for (const handler of handlers ?? []) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   const before = networkCalls;
@@ -364,7 +381,6 @@ async function reloadExtension() {
   return { command: scopedCommand, tool: scopedTool, loaded, runtime: result.runtime };
 }
 
-
 test("automatic collaboration pins consent across sessions, revokes on changes and respects off", async () => {
   const saved = { ...process.env };
   const isolated = await mkdtemp(join(tmpdir(), "agent-"));
@@ -388,11 +404,11 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
     await run("provider add assist");
     await run("provider use assist");
     confirmResult = false;
-    await run("mode auto");
-    await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+    await run("on");
+    await assert.rejects(runScopedTool(scoped.tool), /declined/);
     confirmResult = true;
-    await run("mode auto");
-    assert.match(notices.at(-1)!, /Mode: auto/);
+    await run("on");
+    assert.match(notices.at(-1)!, /Mode: on/);
     assert.match(confirmTexts.at(-1)!, /judge.invalid.*~Case\/X:free/s);
     const file = join(isolated, "pi-decision", "mode.json");
     assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -401,12 +417,13 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
       usage:{input_tokens:5,output_tokens:1} }), async (urls, bodies) => {
       await restart();
       await run("status");
-      assert.match(notices.at(-1)!, /Mode: auto/);
+      assert.match(notices.at(-1)!, /Mode: on/);
       const prompt = scoped.loaded.handlers.get("before_agent_start")?.[0];
       assert.ok(prompt);
       scoped.runtime.getActiveTools = () => ["decision_evaluate"];
       const guidance = await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]);
       assert.ok(guidance && typeof guidance === "object" && "systemPrompt" in guidance && typeof guidance.systemPrompt === "string");
+      assert.ok(guidance.systemPrompt.length - "Base".length <= 450, 'Automatic guidance length: ' + (guidance.systemPrompt.length - 4));
       assert.match(guidance.systemPrompt, /^Base.*proactively.*continue independently/s);
       assert.match(guidance.systemPrompt, /decision_evaluate.*noul.*choice.*score/s);
       assert.match(guidance.systemPrompt, /32 questions.*64 KiB/);
@@ -421,40 +438,59 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
         assert.deepEqual(failed, ["https://judge.invalid/judge"]);
       });
       const other = await reloadExtension();
-      await Reflect.apply(other.command.handler, other.command, ["disable", ctx]);
+      await Reflect.apply(other.command.handler, other.command, ["off", ctx]);
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
-      await run("mode auto");
+      await run("on");
       assert.equal(JSON.parse(bodies[0]!).model, "~Case/X:free");
       process.env.PI_DECISION_MODEL = "paid";
       await restart();
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
       delete process.env.PI_DECISION_MODEL;
       await run("provider use assist");
-      await run("mode auto");
+      await run("on");
       await writeFile(join(isolated, "pi-decision", "providers.json"),
         JSON.stringify({ providers: { assist: { ...provider, host: "https://changed.invalid" } } }));
       await restart();
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
       await run("provider use assist");
-      await run("mode auto");
+      await run("on");
       await run("model other");
       await restart();
-      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
-      await run("mode off");
-      scoped.runtime.getActiveTools = () => ["decision_evaluate"];
+      await run("");
+      assert.match(notices.at(-1)!, /Mode: manual.*other/s);
+      await assert.rejects(runScopedTool(scoped.tool, { ...ctx, hasUI: false }), /interactive/);
+      let active = ["read", "decision_evaluate", "custom"];
+      scoped.runtime.getActiveTools = () => active;
+      scoped.runtime.setActiveTools = names => { active = names; };
+      await run("off");
+      assert.deepEqual(active, ["read", "custom"]);
       const offPrompt = scoped.loaded.handlers.get("before_agent_start")?.[0];
       assert.ok(offPrompt);
-      assert.deepEqual(await Reflect.apply(offPrompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]),
-        { systemPrompt: "Base\n\nDo not call decision_evaluate. Continue independently." });
+      assert.equal(await Reflect.apply(offPrompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]), undefined);
+      await run("manual");
+      assert.deepEqual(active.sort(), ["custom", "decision_evaluate", "read"]);
+      await run("off");
+      active = ["read", "write"];
+      await run("manual");
+      assert.deepEqual(active, ["read", "write"], "a newer host filter wins");
+      active = ["read"];
+      await run("off");
+      await run("manual");
+      assert.deepEqual(active, ["read"]);
+      await run("off");
+      await run("model stay-off");
+
       process.env.PI_DECISION_ENABLED = "1";
       await restart();
-      await run("enable");
-      await run("test");
+      await run("status");
+      assert.match(notices.at(-1)!, /Mode: off.*stay-off/s);
+      for (const action of ["test", "login", "models", "playground", "setup", "model download"]) await run(action);
+
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
       await writeFile(file, "{");
       await restart();
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
-      await run("mode manual");
+      await run("manual");
       await run("status");
       assert.match(notices.at(-1)!, /Mode: manual/);
       assert.deepEqual(urls, ["https://judge.invalid/judge"]);
@@ -497,10 +533,14 @@ test("operator adds, logs in, tests and enables an unregistered provider in the 
       await run("test");
       await run("status");
       assert.match(notices.at(-1)!, /1 successful/);
-      await run("enable");
+      await run("on");
       assert.equal((await runScopedTool(scoped.tool)).details.answers.yes.noul,0.8);
       await run("model Unlisted");
-      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      const before = confirmations;
+      confirmResult = false;
+      await assert.rejects(runScopedTool(scoped.tool), /declined/);
+      assert.equal(confirmations, before + 1);
+      confirmResult = true;
       const switchDuringConfirmation = { ...ui, confirm: async () => {
         await run("provider use typesafe");
         return true;
@@ -525,8 +565,9 @@ test("operator adds, logs in, tests and enables an unregistered provider in the 
 });
 
 /** Run a call on a reloaded instance's own tool, which has its own resolved backend. */
-const runScopedTool = (scopedTool: RegisteredTool) => Reflect.apply(scopedTool.definition.execute, scopedTool.definition, [
-  "test-call", { state: "synthetic", questions: { yes: { type: "noul", instructions: "Is this synthetic?" } } }, undefined, undefined, ctx,
+const runScopedTool = (scopedTool: RegisteredTool, context = ctx) => Reflect.apply(scopedTool.definition.execute, scopedTool.definition, [
+  "test-call", { state: "synthetic", questions: { yes: { type: "noul", instructions: "Is this synthetic?" } } }, undefined, undefined, context,
+
 ]);
 
 /** Stub fetch, recording request URLs and bodies, and always restore the file's own counter-stub afterwards. */
@@ -549,9 +590,65 @@ async function withFetch(
   }
 }
 
-test("PI_DECISION_BACKEND routes the tool to another host and names it in status", async () => {
+async function isolateMode(t: import("node:test").TestContext) {
+  const previous = process.env.PI_CODING_AGENT_DIR!;
+  process.env.PI_CODING_AGENT_DIR = await mkdtemp(join(temporary, "mode-"));
+  t.after(() => { process.env.PI_CODING_AGENT_DIR = previous; });
+}
+
+test("stale logout revokes the latest grant for the same provider and keeps its selection", async t => {
+  await isolateMode(t);
+  const stale = await reloadExtension();
+  const current = await reloadExtension();
+  for (const args of ["model newer", "on"]) await Reflect.apply(current.command.handler, current.command, [args, ctx]);
+  const file = join(process.env.PI_CODING_AGENT_DIR!, "pi-decision", "mode.json");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).mode, "on");
+  await Reflect.apply(stale.command.handler, stale.command, ["logout", ctx]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mode: "manual", provider: "typesafe", model: "newer" });
+  await assert.rejects(runScopedTool(current.tool, { ...ctx, hasUI: false }), /disabled/);
+});
+
+test("manual review covers one request; revoking during a prompt stops sends and login verification", async t => {
+  await isolateMode(t);
+  const scoped = await reloadExtension();
+  const run = (args: string, context = ctx) => Reflect.apply(scoped.command.handler, scoped.command, [args, context]);
+  let selected = "Review input";
+  let reviewed = "";
+  const controls = {
+    ...ui,
+    select: async () => selected,
+    editor: async (_title?: string, value?: string) => { reviewed = value ?? ""; return undefined; },
+  };
+  const interactive = { ...ctx, ui: controls };
+  const count = networkCalls;
+  await runScopedTool(scoped.tool, interactive);
+  assert.equal(JSON.parse(reviewed).state, "synthetic");
+  selected = "Cancel";
+  await assert.rejects(runScopedTool(scoped.tool, interactive), /declined/);
+  controls.select = async () => { await run("off"); return "Allow once"; };
+  await assert.rejects(runScopedTool(scoped.tool, interactive), /disabled/);
+  await run("manual");
+  await run("test", { ...ctx, ui: { ...ui, confirm: async () => { await run("off"); return true; } } });
+  assert.equal(networkCalls, count + 1);
+  const lists = modelListCalls;
+  const key = process.env.TYPESAFE_API_KEY!;
+  delete process.env.TYPESAFE_API_KEY;
+  try {
+    await run("manual");
+    await run("login", { ...ctx, ui: { ...ui, custom: async () => { await run("off"); return key; } } });
+    await run("models");
+    assert.equal(modelListCalls, lists);
+    assert.equal(networkCalls, count + 1);
+    assert.equal(existsSync(join(process.env.PI_CODING_AGENT_DIR!, "pi-decision", "auth.json")), false);
+  } finally {
+    process.env.TYPESAFE_API_KEY = key;
+  }
+});
+
+test("PI_DECISION_BACKEND routes the tool to another host and names it in status", async t => {
+  await isolateMode(t);
   process.env.PI_DECISION_BACKEND = "openrouter";
-  process.env.PI_DECISION_ENABLED = "1";
+
   process.env.OPENROUTER_API_KEY = "or_fake_key_0123456789abcdef";
   try {
     const scoped = await reloadExtension();
@@ -573,10 +670,11 @@ test("PI_DECISION_BACKEND routes the tool to another host and names it in status
   }
 });
 
-test("the consent dialog, the status line, and the request body name the same model", async () => {
+test("the consent dialog, the status line, and the request body name the same model", async t => {
+  await isolateMode(t);
   process.env.PI_DECISION_BACKEND = "openrouter";
   process.env.PI_DECISION_MODEL = "jev-1.14";
-  process.env.PI_DECISION_ENABLED = "1";
+
   process.env.OPENROUTER_API_KEY = "or_fake_key_0123456789abcdef";
   try {
     const scoped = await reloadExtension();
@@ -585,7 +683,7 @@ test("the consent dialog, the status line, and the request body name the same mo
       const sent = JSON.parse(bodies.at(-1) ?? "{}").model;
       assert.equal(sent, "typesafe/jev-1.14");
       const before = confirmations;
-      await Reflect.apply(scoped.command.handler, scoped.command, ["enable", ctx]);
+      await Reflect.apply(scoped.command.handler, scoped.command, ["on", ctx]);
       assert.equal(confirmations, before + 1);
       const dialog = confirmTexts.at(-1) ?? "";
       assert.ok(dialog.includes(`as model ${JSON.stringify(sent)}`), dialog);
@@ -606,10 +704,12 @@ test("the consent dialog, the status line, and the request body name the same mo
 /** main's consent sentence: the override must leave it byte-identical, and a model override must be named in it. */
 const fixedConsent = "Submitted state and questions will be sent to api.typesafe.ai and may incur charges. Do not include secrets. The extension does not collect files or conversation history. Results are model judgments, not proof or authorization.";
 
-test("a model override is named in the consent dialog, and the unset dialog is unchanged", async () => {
+test("a model override is named in the consent dialog, and the unset dialog is unchanged", async t => {
+  await isolateMode(t);
   const unset = await reloadExtension();
-  await Reflect.apply(unset.command.handler, unset.command, ["enable", ctx]);
-  assert.equal(confirmTexts.at(-1), `Enable Decision for this session? ${fixedConsent}`);
+  await Reflect.apply(unset.command.handler, unset.command, ["on", ctx]);
+  assert.ok(confirmTexts.at(-1)?.includes(fixedConsent));
+  await rm(join(process.env.PI_CODING_AGENT_DIR!, "pi-decision", "mode.json"));
   process.env.PI_DECISION_MODEL = "jev-1.14";
   try {
     const scoped = await reloadExtension();
@@ -617,7 +717,7 @@ test("a model override is named in the consent dialog, and the unset dialog is u
       await runScopedTool(scoped.tool);
       const sent = JSON.parse(bodies.at(-1) ?? "{}").model;
       assert.equal(sent, "jev-1.14");
-      await Reflect.apply(scoped.command.handler, scoped.command, ["enable", ctx]);
+      await Reflect.apply(scoped.command.handler, scoped.command, ["on", ctx]);
       const dialog = confirmTexts.at(-1) ?? "";
       assert.ok(dialog.includes("api.typesafe.ai"), dialog);
       assert.ok(dialog.includes(`as model ${JSON.stringify(sent)}`), dialog);
@@ -628,7 +728,8 @@ test("a model override is named in the consent dialog, and the unset dialog is u
   }
 });
 
-test("status names the model once, with single spaces, and claims none for an invalid backend name", async () => {
+test("status names the model once, with single spaces, and claims none for an invalid backend name", async t => {
+  await isolateMode(t);
   const unset = await reloadExtension();
   await Reflect.apply(unset.command.handler, unset.command, ["status", ctx]);
   const line = notices.at(-1) ?? "";
@@ -651,7 +752,7 @@ test("status names the model once, with single spaces, and claims none for an in
 
 test("an invalid PI_DECISION_BACKEND fails loudly instead of sending judgments", async () => {
   process.env.PI_DECISION_BACKEND = "open-router";
-  process.env.PI_DECISION_ENABLED = "1";
+
   try {
     const scoped = await reloadExtension();
     await Reflect.apply(scoped.command.handler, scoped.command, ["status", ctx]);
@@ -708,12 +809,13 @@ test("on a named backend the environment variable wins over the store, and logou
   }
 });
 
-test("login and logout act on the session's own backend and leave another backend's key in place", async () => {
+test("login and logout act on the session's own backend and leave another backend's key in place", async t => {
+  await isolateMode(t);
   const savedEnvKey = process.env.TYPESAFE_API_KEY;
   delete process.env.TYPESAFE_API_KEY;
   delete process.env.OPENROUTER_API_KEY;
   process.env.PI_DECISION_BACKEND = "openrouter";
-  const storedPath = join(temporary, "pi-decision", "auth.json");
+  const storedPath = join(process.env.PI_CODING_AGENT_DIR!, "pi-decision", "auth.json");
   const storedKeys = () => (existsSync(storedPath) ? Object.keys(JSON.parse(readFileSync(storedPath, "utf8")).keys).sort() : []);
   try {
     const scoped = await reloadExtension();
@@ -787,7 +889,7 @@ test("an invalid backend name declines login and logout without touching the sto
 test("an unreported token count is named in the result, not printed as null", async () => {
   await withFetch(async () => Response.json({ model: "jev-test", answers: { yes: { type: "noul", noul: 0.9 } }, usage: { input_tokens: null, output_tokens: null } }), async () => {
     confirmResult = true;
-    await runCommand("enable");
+
     const result = await runTool();
     const renderer = tool.definition.renderResult;
     assert.ok(renderer);
@@ -798,7 +900,7 @@ test("an unreported token count is named in the result, not printed as null", as
   });
 });
 
-test("invalid PI_DECISION_BACKEND declines enable, setup, test, and playground without defaulting to api.typesafe.ai", async () => {
+test("invalid PI_DECISION_BACKEND declines on, setup, test, and playground without defaulting to api.typesafe.ai", async () => {
   const savedEnvKey = process.env.TYPESAFE_API_KEY;
   process.env.TYPESAFE_API_KEY = "offline-test-key";
   process.env.PI_DECISION_BACKEND = "open-router";
@@ -814,7 +916,7 @@ test("invalid PI_DECISION_BACKEND declines enable, setup, test, and playground w
     try {
       await withFetch(async () => { throw new Error("invalid backend must never send a request"); }, async requests => {
         const beforeConfirms = confirmations;
-        for (const action of ["enable", "setup", "test", "playground"] as const) {
+        for (const action of ["on", "setup", "test", "playground"] as const) {
           await run(action);
           const message = notices.at(-1) ?? "";
           assert.ok(message.includes("PI_DECISION_BACKEND"), `${action}: ${message}`);
@@ -838,7 +940,7 @@ test("invalid PI_DECISION_BACKEND declines enable, setup, test, and playground w
 
 test("CalloutState resets on recovery (successful evaluate or active login) and calls out a second 401 degradation", async () => {
   const savedEnvKey = process.env.TYPESAFE_API_KEY;
-  process.env.PI_DECISION_ENABLED = "1";
+
   process.env.TYPESAFE_API_KEY = "offline-test-key";
   const handlers = extension.handlers.get("session_start") ?? [];
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
@@ -889,7 +991,7 @@ test("logging out a non-active backend leaves the active backend auth-state.json
   clearStoredApiKey();
   storeApiKey("ts_live_key_0123456789abcdef", "typesafe");
   storeApiKey("sk-or-0123456789abcdef", "openrouter");
-  process.env.PI_DECISION_ENABLED = "1";
+
   const handlers = extension.handlers.get("session_start") ?? [];
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   try {
@@ -915,7 +1017,7 @@ test("logging out a non-active backend leaves the active backend auth-state.json
 });
 
 test("status and setup surface an exhausted session attempt cap", async () => {
-  process.env.PI_DECISION_ENABLED = "1";
+
   process.env.TYPESAFE_API_KEY = "offline-test-key";
   const scoped = await reloadExtension();
   const runScoped = (args: string) => Reflect.apply(scoped.command.handler, scoped.command, [args, ctx]);
@@ -936,7 +1038,7 @@ test("status and setup surface an exhausted session attempt cap", async () => {
   }
 });
 
-test("SessionRoute, ConsentState, CalloutState, and SessionReadiness transition tables are closed", () => {
+test("SessionRoute, access, CalloutState, and SessionReadiness transition tables are closed", () => {
   const routeCases: Array<{ env: NodeJS.ProcessEnv; status: "valid" | "invalid"; backend?: string; sentModel?: string; namesModel?: boolean }> = [
     { env: {}, status: "valid", backend: "typesafe", sentModel: "jev-latest", namesModel: false },
     { env: { PI_TYPESAFE_BACKEND: "openrouter", PI_TYPESAFE_MODEL: "legacy" }, status: "valid", backend: "typesafe", sentModel: "jev-latest", namesModel: false },
@@ -957,29 +1059,6 @@ test("SessionRoute, ConsentState, CalloutState, and SessionReadiness transition 
     } else {
       assert.equal("backend" in route, false);
       assert.ok(route.error.includes("Unknown judgment backend"));
-    }
-  }
-
-  assert.deepEqual(initialConsent({}), { status: "disabled" });
-  assert.deepEqual(initialConsent({ PI_DECISION_ENABLED: "1" }), { status: "enabled", source: "environment" });
-  const consentStates: ConsentState[] = [
-    { status: "disabled" },
-    { status: "enabled", source: "environment" },
-    { status: "enabled", source: "command" },
-  ];
-  const consentEvents: Array<{ event: ConsentEvent; expected: (s: ConsentState) => ConsentState }> = [
-    { event: { type: "session_start", envEnabled: false }, expected: () => ({ status: "disabled" }) },
-    { event: { type: "session_start", envEnabled: true }, expected: () => ({ status: "enabled", source: "environment" }) },
-    { event: { type: "enable" }, expected: () => ({ status: "enabled", source: "command" }) },
-    { event: { type: "disable" }, expected: () => ({ status: "disabled" }) },
-    { event: { type: "logout", isActive: true, hasEnvKey: false }, expected: () => ({ status: "disabled" }) },
-    { event: { type: "logout", isActive: true, hasEnvKey: true }, expected: s => s },
-    { event: { type: "logout", isActive: false, hasEnvKey: false }, expected: s => s },
-    { event: { type: "logout", isActive: false, hasEnvKey: true }, expected: s => s },
-  ];
-  for (const state of consentStates) {
-    for (const { event, expected } of consentEvents) {
-      assert.deepEqual(transitionConsent(state, event), expected(state));
     }
   }
 
@@ -1027,15 +1106,17 @@ test("SessionRoute, ConsentState, CalloutState, and SessionReadiness transition 
   };
 
   const readinessCases: Array<{ input: Parameters<typeof deriveSessionReadiness>[0]; status: ReturnType<typeof deriveSessionReadiness>["status"]; budgetReason?: "session_cap" | "daily_cap" }> = [
-    { input: { route: invalidRoute, consent: { status: "disabled" } }, status: "invalid_backend" },
-    { input: { route: invalidRoute, consent: { status: "enabled", source: "environment" } }, status: "invalid_backend" },
-    { input: { route: validRoute, consent: { status: "disabled" }, auth: okAuth }, status: "disabled" },
-    { input: { route: validRoute, consent: { status: "disabled" }, auth: okAuth, spend: sessionCappedSpend }, status: "disabled", budgetReason: "session_cap" },
-    { input: { route: validRoute, consent: { status: "enabled", source: "command" }, auth: missingAuth }, status: "blocked_auth" },
-    { input: { route: validRoute, consent: { status: "enabled", source: "command" }, auth: rejectedAuth }, status: "blocked_auth" },
-    { input: { route: validRoute, consent: { status: "enabled", source: "command" }, auth: okAuth, spend: sessionCappedSpend }, status: "blocked_budget", budgetReason: "session_cap" },
-    { input: { route: validRoute, consent: { status: "enabled", source: "command" }, auth: okAuth, spend: dailyCappedSpend }, status: "blocked_budget", budgetReason: "daily_cap" },
-    { input: { route: validRoute, consent: { status: "enabled", source: "command" }, auth: okAuth, spend: baseSpend }, status: "ready" },
+    { input: { route: invalidRoute, access: "deny" }, status: "invalid_backend" },
+    { input: { route: invalidRoute, access: "allow" }, status: "invalid_backend" },
+    { input: { route: validRoute, access: "deny", auth: okAuth }, status: "disabled" },
+    { input: { route: validRoute, access: "deny", auth: okAuth, spend: sessionCappedSpend }, status: "disabled", budgetReason: "session_cap" },
+    { input: { route: validRoute, access: "confirm", auth: okAuth }, status: "ready" },
+    { input: { route: validRoute, access: "confirm", auth: okAuth, spend: sessionCappedSpend }, status: "blocked_budget", budgetReason: "session_cap" },
+    { input: { route: validRoute, access: "allow", auth: missingAuth }, status: "blocked_auth" },
+    { input: { route: validRoute, access: "allow", auth: rejectedAuth }, status: "blocked_auth" },
+    { input: { route: validRoute, access: "allow", auth: okAuth, spend: sessionCappedSpend }, status: "blocked_budget", budgetReason: "session_cap" },
+    { input: { route: validRoute, access: "allow", auth: okAuth, spend: dailyCappedSpend }, status: "blocked_budget", budgetReason: "daily_cap" },
+    { input: { route: validRoute, access: "allow", auth: okAuth, spend: baseSpend }, status: "ready" },
   ];
   for (const row of readinessCases) {
     const readiness = deriveSessionReadiness(row.input);

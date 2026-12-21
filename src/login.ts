@@ -137,6 +137,8 @@ function restoreFile(path: string, snapshot: FileSnapshot): void {
 }
 
 export interface LoginOptions {
+  /** Recheck host permission after the interactive key prompt. */
+  canVerify?: () => boolean;
   backend?: BackendSpec;
   prompt: (label: string) => Promise<string | undefined>;
 }
@@ -180,7 +182,7 @@ export async function loginWithPrompt(ctx: { hasUI: boolean }, options: LoginOpt
     advance({ type: "failed", error });
     throw error;
   }
-  if (entered === undefined) {
+  if (entered === undefined || options.canVerify?.() === false) {
     advance({ type: "prompt_cancelled" });
     return undefined;
   }

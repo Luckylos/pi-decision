@@ -215,7 +215,7 @@ test("one-time Warden-S1 hint fires at most once across sessions on missing clou
   const reloaded = await loadExtension();
   await reloaded.runCommand("status");
   assert.equal((reloaded.notices.at(-1)?.text ?? "").includes(WARDEN_S1_HINT), false, "hint must not repeat after reload");
-  await reloaded.runCommand("enable");
+  await reloaded.runCommand("on");
   assert.equal((reloaded.notices.at(-1)?.text ?? "").includes(WARDEN_S1_HINT), false);
 });
 
@@ -231,7 +231,6 @@ test("one-time hint fires on cloud HTTP 400 >33K-token context error, byte budge
 
   // Non-triggering cloud errors must never fire the hint.
   process.env.TYPESAFE_API_KEY = "ts_fake_key_0123456789abcdef";
-  process.env.PI_DECISION_ENABLED = "1";
   const pi1 = await loadExtension();
   await pi1.startSession();
   for (const status of [400, 401, 402, 403, 500] as const) {
@@ -271,7 +270,6 @@ test("one-time hint fires on cloud HTTP 400 >33K-token context error, byte budge
 
 test("quiet maker credit appears only on model download/status and status/help footers, never in tool results or session_start", async () => {
   process.env.TYPESAFE_API_KEY = "ts_fake_key_0123456789abcdef";
-  process.env.PI_DECISION_ENABLED = "1";
   const pi = await loadExtension();
   await pi.startSession();
   assert.equal(pi.notices.some(n => n.text.includes("@devmortimer")), false, "never in session_start");
@@ -409,7 +407,7 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   assert.equal(statusText.includes(WARDEN_S1_HINT), false, "hint must never fire when backend is warden-s1");
   assert.equal(statusText.includes("  "), false, statusText);
 
-  await pi.runCommand("enable");
+  await pi.runCommand("on");
   assert.ok((pi.notices.at(-1)?.text ?? "").includes("/decision model download"));
 
   // Without weights or daemon, live client.evaluate rejects with configuration naming /decision model download without touching usage.json.
@@ -420,15 +418,15 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   );
   assert.equal(existsSync(usagePath()), false, "missing weights must not write usage.json");
 
-  // With mock weights enabled, authState and ensureApiKey report local readiness and /decision enable succeeds.
+  // With mock weights enabled, authState and ensureApiKey report local readiness and /decision on succeeds.
   process.env[MOCK_WEIGHTS_ENV] = "1";
   assert.equal(authState({ backend: "warden-s1" }).usable, true);
   assert.equal(authState({ backend: "warden-s1" }).status, "verified");
   assert.deepEqual(await ensureApiKey(pi.ctx, { backend: "warden-s1" }), { source: "local" });
-  await pi.runCommand("enable");
+  await pi.runCommand("on");
   assert.ok(pi.confirms.at(-1)?.includes("stay on 127.0.0.1"), pi.confirms.at(-1));
   assert.ok(pi.confirms.at(-1)?.includes("$0 spend, no API key, and no external data transmission"), pi.confirms.at(-1));
-  assert.ok((pi.notices.at(-1)?.text ?? "").includes("Decision enabled."));
+  assert.ok((pi.notices.at(-1)?.text ?? "").includes("Mode: on."));
 });
 
 test("/decision model download reports completion with maker credit when already verified", async () => {

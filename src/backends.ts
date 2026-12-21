@@ -1,6 +1,6 @@
 import { TypeSafeIntegrationError } from "./errors.js";
-import { DEFAULT_BACKEND_LIMITS } from "./schema.js";
-import type { BackendLimits } from "./schema.js";
+import { DEFAULT_BACKEND_LIMITS } from "./limits.js";
+import type { BackendLimits } from "./limits.js";
 
 export type TypeSafeBackend = "typesafe" | "openrouter" | "commandcode" | "liquid" | "subq" | "nace" | "warden-s1";
 
