@@ -26,7 +26,7 @@ Then, inside Pi:
 
 1. `/typesafe login` and paste a key from [console.typesafe.ai](https://console.typesafe.ai). Input is hidden; the key is verified against the API and saved to `~/.pi/agent/pi-typesafe/auth.json` with owner-only permissions. `/typesafe login <backend>` does the same for OpenRouter, Command Code, Liquid AI, SubQ, Nace.AI, or an endpoint you name, keeping each key under its own name in the same store.
 2. `/typesafe test` sends one built-in sample request and shows the answers.
-3. `/typesafe enable` lets the agent call the tool for this session, after you confirm the data notice.
+3. `/typesafe enable` lets the agent call the tool for this session, after you confirm the data notice. For future sessions too, choose [automatic collaboration](docs/providers.md#automatic-collaboration) with `/typesafe mode auto`.
 
 Requires Pi 0.85 or newer and Node.js 22.19 or newer. It runs under Bun as well, where Pi ships: there the judge transport replays each response body, because Bun 1.4.4 marks a body used once a reader on it is released. Usage is billed to your TypeSafe account. For CI or scripts set `TYPESAFE_API_KEY` in the environment instead; it takes precedence over the stored key. Do not paste the key into chat, command arguments, or project files.
 
@@ -59,7 +59,7 @@ Read probabilities and confidence alongside the answer. Confidence describes how
 
 ## The agent tool
 
-`typesafe_evaluate` is registered at startup but **disabled until you run `/typesafe enable`** in the session. For automated or headless runs, set `PI_TYPESAFE_ENABLED=1` explicitly.
+The default mode is `manual`. Use `/typesafe enable` for one session or set `PI_TYPESAFE_ENABLED=1` for a built-in backend. With `/typesafe mode auto`, confirm one provider and model for all projects and future sessions, including headless runs. Pi then suggests the tool to the main model for tasks such as triage, risk assessment and scoring. The model decides when to call it. Startup sends no evaluation. Use `/typesafe mode off` to revoke access and override the environment flag.
 
 The tool accepts JSON `state` plus 1 to 32 questions and returns answers, model, token usage, and elapsed time. Good uses: triaging a list of issues in one call, deciding which of several files a change belongs to, checking whether a reply answers the question that was asked, scoring candidates against a rubric you wrote. Bad uses: anything that needs reasoning across steps, or a single question that mixes several judgments.
 
@@ -101,8 +101,9 @@ Need more than one request? `evaluateAll(request)` asks any number of questions 
 | `/typesafe logout [backend]` | Delete that backend's stored key, and turn judgments off when it was the session's backend; no argument means the session's backend |
 | `/typesafe setup` | Check which key is in use; starts login if none |
 | `/typesafe status` | Opt-in state, key state, session and today's counters, cost estimate, any reached cap |
+| `/typesafe mode [manual \| auto \| off]` | Show or persist the collaboration mode |
 | `/typesafe enable` | Confirm the data notice and allow agent tool calls this session |
-| `/typesafe disable` | Stop future agent tool calls |
+| `/typesafe disable` | Stop future agent tool calls and clear automatic authorization |
 | `/typesafe test` | Send one built-in sample request |
 | `/typesafe playground` | Edit request JSON in Pi's editor, confirm, view results |
 | `/typesafe model status` | Show local Warden-S1 runtime, cache directory, verification state, and shared daemon status |

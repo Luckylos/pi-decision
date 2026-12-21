@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { writeFile, cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -339,7 +339,7 @@ test("Git installation loads the declared Pi entry without dist or dev dependenc
 });
 
 /** The extension resolves its backend once at load time, so a new PI_TYPESAFE_BACKEND needs a fresh module instance. */
-async function reloadExtension(): Promise<{ command: RegisteredCommand; tool: RegisteredTool }> {
+async function reloadExtension() {
   const loader = new DefaultResourceLoader({
     cwd: temporary,
     agentDir: temporary,
@@ -356,9 +356,105 @@ async function reloadExtension(): Promise<{ command: RegisteredCommand; tool: Re
   const scopedCommand = loaded.commands.get("typesafe");
   assert.ok(scopedTool);
   assert.ok(scopedCommand);
-  return { command: scopedCommand, tool: scopedTool };
+  return { command: scopedCommand, tool: scopedTool, loaded, runtime: result.runtime };
 }
 
+
+test("automatic collaboration pins consent across sessions, revokes on changes and respects off", async () => {
+  const saved = { ...process.env };
+  const isolated = await mkdtemp(join(tmpdir(), "agent-"));
+  try {
+    process.env.PI_CODING_AGENT_DIR = isolated;
+    process.env.AUTO_TEST_KEY = "synthetic_test_key_12345678";
+    delete process.env.PI_TYPESAFE_BACKEND;
+    delete process.env.PI_TYPESAFE_MODEL;
+    delete process.env.PI_TYPESAFE_ENABLED;
+    let scoped = await reloadExtension();
+    const run = (args: string) => Reflect.apply(scoped.command.handler, scoped.command, [args, ctx]);
+    const restart = async () => {
+      scoped = await reloadExtension();
+      for (const fn of scoped.loaded.handlers.get("session_start") ?? [])
+        await Reflect.apply(fn, scoped.loaded, [{ reason: "startup" }, ctx]);
+    };
+    const provider = { host: "https://judge.invalid", path: "/judge", protocol: "systemone",
+      keyEnv: "AUTO_TEST_KEY", defaultModel: "~Case/X:free" };
+    editorText = JSON.stringify(provider);
+    confirmResult = true;
+    await run("provider add assist");
+    await run("provider use assist");
+    confirmResult = false;
+    await run("mode auto");
+    await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+    confirmResult = true;
+    await run("mode auto");
+    assert.match(notices.at(-1)!, /Mode: auto/);
+    assert.match(confirmTexts.at(-1)!, /judge.invalid.*~Case\/X:free/s);
+    const file = join(isolated, "pi-typesafe", "mode.json");
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.ok(!readFileSync(file, "utf8").includes(process.env.AUTO_TEST_KEY));
+    await withFetch(async () => Response.json({ model: "~Case/X:free", answers: { yes: {type:"noul",noul:0.8} },
+      usage:{input_tokens:5,output_tokens:1} }), async (urls, bodies) => {
+      await restart();
+      await run("status");
+      assert.match(notices.at(-1)!, /Mode: auto/);
+      const prompt = scoped.loaded.handlers.get("before_agent_start")?.[0];
+      assert.ok(prompt);
+      scoped.runtime.getActiveTools = () => ["typesafe_evaluate"];
+      const guidance = await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]);
+      assert.ok(guidance && typeof guidance === "object" && "systemPrompt" in guidance && typeof guidance.systemPrompt === "string");
+      assert.match(guidance.systemPrompt, /^Base.*proactively.*continue independently/s);
+      scoped.runtime.getActiveTools = () => [];
+      assert.equal(await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]), undefined);
+      assert.equal(urls.length, 0);
+      assert.equal((await runScopedTool(scoped.tool)).details.answers.yes.noul, 0.8);
+      await withFetch(async () => new Response("down", { status: 503 }), async (failed) => {
+        await restart();
+        await assert.rejects(runScopedTool(scoped.tool), /503/);
+        assert.deepEqual(failed, ["https://judge.invalid/judge"]);
+      });
+      const other = await reloadExtension();
+      await Reflect.apply(other.command.handler, other.command, ["disable", ctx]);
+      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      await run("mode auto");
+      assert.equal(JSON.parse(bodies[0]!).model, "~Case/X:free");
+      process.env.PI_TYPESAFE_MODEL = "paid";
+      await restart();
+      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      delete process.env.PI_TYPESAFE_MODEL;
+      await run("provider use assist");
+      await run("mode auto");
+      await writeFile(join(isolated, "pi-typesafe", "providers.json"),
+        JSON.stringify({ providers: { assist: { ...provider, host: "https://changed.invalid" } } }));
+      await restart();
+      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      await run("provider use assist");
+      await run("mode auto");
+      await run("model other");
+      await restart();
+      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      await run("mode off");
+      process.env.PI_TYPESAFE_ENABLED = "1";
+      await restart();
+      await run("enable");
+      await run("test");
+      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      await writeFile(file, "{");
+      await restart();
+      await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      await run("mode manual");
+      await run("status");
+      assert.match(notices.at(-1)!, /Mode: manual/);
+      assert.deepEqual(urls, ["https://judge.invalid/judge"]);
+    });
+  } finally {
+    delete process.env.AUTO_TEST_KEY;
+    delete process.env.PI_TYPESAFE_ENABLED;
+    Object.assign(process.env, saved);
+    confirmResult = true;
+    editorText = undefined;
+    await rm(isolated, { recursive: true, force: true });
+  }
+});
 
 test("operator adds, logs in, tests and enables an unregistered provider in the native Pi loader", async () => {
   const previousDir = process.env.PI_CODING_AGENT_DIR;
