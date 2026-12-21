@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -314,6 +314,28 @@ test("the registered tool admits the same near-miss aliases as the library", asy
   ]);
   assert.equal(networkCalls, before + 1);
   assert.equal(result.details.answers.yes.noul, 0.9);
+});
+
+test("Git installation loads the declared Pi entry without dist or dev dependencies", async () => {
+  const root = join(temporary, "git-install");
+  await mkdir(join(root, "node_modules"), { recursive: true });
+  for (const path of ["package.json", "extensions", "src"]) {
+    await cp(resolve(path), join(root, path), { recursive: true });
+  }
+  await symlink(resolve("node_modules/@typesafe-ai"), join(root, "node_modules/@typesafe-ai"), "junction");
+  const loader = new DefaultResourceLoader({
+    cwd: temporary,
+    agentDir: temporary,
+    settingsManager: SettingsManager.inMemory(),
+    noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+    additionalExtensionPaths: [root],
+  });
+  await loader.reload();
+  const { errors, extensions } = loader.getExtensions();
+  assert.deepEqual(errors, []);
+  assert.equal(extensions[0]?.path, join(root, "src", "extension.ts"));
+  assert.ok(extensions[0]?.commands.has("typesafe"));
+  assert.ok(extensions[0]?.tools.has("typesafe_evaluate"));
 });
 
 /** The extension resolves its backend once at load time, so a new PI_TYPESAFE_BACKEND needs a fresh module instance. */

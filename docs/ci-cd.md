@@ -50,7 +50,7 @@ npm pack --dry-run # builds and lists the publishable files
 For the complete installed-package smoke test, use the workflow's **Package**
 steps or dispatch `CI` from the Actions page after this workflow is on `main`.
 Successful runs retain an `npm-package` artifact for 14 days. It contains the
-verified tarball and `SHA256SUMS`; tag runs also include release notes.
+verified npm tarball and `SHA256SUMS`. The tarball includes the TypeScript entry for Pi and compiled exports for Node.js. Tag runs also include release notes.
 
 ## Main delivery check
 

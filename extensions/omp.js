@@ -1,6 +1,6 @@
 import { wrap as wrapTextWithAnsi } from "@oh-my-pi/pi-tui/text/width";
-import typesafeExtension from "../dist/extension-core.js";
-import { loginWithPrompt } from "../dist/login.js";
+import typesafeExtension from "../src/extension-core.ts";
+import { loginWithPrompt } from "../src/login.ts";
 
 export default function ompTypeSafe(pi) {
   const host = new Proxy(pi, {

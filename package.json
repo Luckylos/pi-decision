@@ -47,6 +47,7 @@
   },
   "files": [
     "dist",
+    "src",
     "extensions",
     "examples",
     "README.md",
@@ -54,7 +55,7 @@
   ],
   "pi": {
     "extensions": [
-      "./extensions/index.js"
+      "./src/extension.ts"
     ],
     "image": "https://raw.githubusercontent.com/Luckylos/pi-decision/main/docs/preview.png"
   },
@@ -74,8 +75,8 @@
     "@typesafe-ai/sdk": "^0.7.0"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": ">=0.85.1 <2",
-    "@earendil-works/pi-tui": ">=0.85.1 <2",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
     "typebox": "*"
   },
   "peerDependenciesMeta": {

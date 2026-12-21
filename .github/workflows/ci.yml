@@ -187,16 +187,24 @@ jobs:
           cd "$RUNNER_TEMP/package-smoke"
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
           import extension from 'pi-decision/extension';
           import { promptForApiKey, loginWithPrompt, ensureApiKey } from 'pi-decision/ui';
           assert.equal(typeof extension, 'function');
           for (const helper of [promptForApiKey, loginWithPrompt, ensureApiKey]) assert.equal(typeof helper, 'function');
-          const metadataUrl = import.meta.resolve('pi-decision/package.json');
-          const metadata = JSON.parse(readFileSync(new URL(metadataUrl), 'utf8'));
-          for (const target of metadata.pi.extensions) {
-            assert.equal((await import(new URL(target, metadataUrl).href)).default, extension);
-          }
+          import { DefaultResourceLoader, SettingsManager } from '@earendil-works/pi-coding-agent';
+          import { fileURLToPath } from 'node:url';
+          const root = fileURLToPath(new URL('.', import.meta.resolve('pi-decision/package.json')));
+          const loader = new DefaultResourceLoader({
+            cwd: process.cwd(), agentDir: process.cwd(), settingsManager: SettingsManager.inMemory(),
+            noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+            additionalExtensionPaths: [root],
+          });
+          await loader.reload();
+          const { errors, extensions } = loader.getExtensions();
+          assert.deepEqual(errors, []);
+          assert.equal(extensions[0]?.path, fileURLToPath(new URL('./src/extension.ts', import.meta.resolve('pi-decision/package.json'))));
+          assert.ok(extensions[0]?.commands.has('typesafe'));
+          assert.ok(extensions[0]?.tools.has('typesafe_evaluate'));
           NODE
       - name: Checksum the verified tarball
         run: |

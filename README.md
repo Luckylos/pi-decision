@@ -17,12 +17,10 @@ Fork of [pi-typesafe](https://github.com/DevMortimer/pi-typesafe). The `/typesaf
 ## In one minute
 
 ```bash
-git clone https://github.com/Luckylos/pi-decision.git
-cd pi-decision
-npm ci
-npm run build
-pi install "$PWD"
+pi install git:github.com/Luckylos/pi-decision
 ```
+
+Pi installs the runtime dependencies and loads `src/extension.ts` directly from Git or npm. No build step is required. For a local checkout, run `npm ci` before `pi install "$PWD"` because Pi leaves local dependencies untouched.
 
 Then, inside Pi:
 

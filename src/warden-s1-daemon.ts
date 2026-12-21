@@ -534,13 +534,7 @@ function resolveOnnxWorkerSpawnSpec(): { command: string; prefixArgs: string[] }
   }
   const siblingTs = join(here, "warden-s1-onnx-worker.ts");
   if (existsSync(siblingTs)) {
-    let tsxSpec = "tsx";
-    try {
-      tsxSpec = import.meta.resolve("tsx");
-    } catch {
-      // Fall back to bare specifier when tsx is resolved from cwd.
-    }
-    return { command: process.execPath, prefixArgs: ["--import", tsxSpec, siblingTs] };
+    return { command: process.execPath, prefixArgs: [siblingTs] };
   }
   throw new Error(`Warden-S1 ONNX worker entrypoint not found near ${here}`);
 }

@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { constants as zlibConstants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
-import { writeFileAtomicSync } from "./atomic.js";
+import { writeFileAtomicSync } from "./atomic.ts";
 
 export const LINEAR_LAYERS = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 20, 21, 22] as const;
 export const FULL_LAYERS = [3, 7, 11, 15, 19, 23] as const;
