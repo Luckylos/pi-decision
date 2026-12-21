@@ -6,10 +6,10 @@ import { after, before, test } from "node:test";
 import { AUTH_REJECTION_TTL_MS, authState, authStatePath, clearAuthState, describeAuth, isKeyRejection, recordAuthFailure, recordAuthVerified, transitionAuthRecord } from "../src/auth.js";
 import type { AuthStatus } from "../src/auth.js";
 import type { BackendEndpoint } from "../src/backends.js";
-import { clearStoredApiKey, credentialsPath, piTypesafeDir, storeApiKey } from "../src/credentials.js";
+import { clearStoredApiKey, credentialsPath, piDecisionDir, storeApiKey } from "../src/credentials.js";
 import { TypeSafeIntegrationError } from "../src/errors.js";
 
-const workspace = mkdtempSync(join(tmpdir(), "pi-typesafe-auth-"));
+const workspace = mkdtempSync(join(tmpdir(), "pi-decision-auth-"));
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedKey = process.env.TYPESAFE_API_KEY;
 before(() => {
@@ -46,7 +46,7 @@ test("another backend reports its own key and never the TypeSafe login hint", ()
     assert.equal(report.level, "error");
     assert.ok(report.text.startsWith("OpenRouter key: missing"));
     assert.ok(report.text.includes("OPENROUTER_API_KEY"));
-    assert.ok(report.text.includes("/typesafe login openrouter"));
+    assert.ok(report.text.includes("/decision login openrouter"));
 
     process.env.OPENROUTER_API_KEY = "sk-or-0123456789abcdef";
     const present = authState({ backend: "openrouter" });
@@ -114,7 +114,7 @@ test("the rejection predicate refuses only a 401", () => {
 // The old tests recorded a 401 and never looked at the clock, and no test pinned a 403 to the key's fate; this table is
 // the whole cross-product, so one wrong cell fails.
 test("only a fresh 401 vetoes the key: the whole key × failure table", () => {
-  mkdirSync(piTypesafeDir(), { recursive: true, mode: 0o700 });
+  mkdirSync(piDecisionDir(), { recursive: true, mode: 0o700 });
   const fresh = new Date(Date.now() - 60_000).toISOString();
   const stale = new Date(Date.now() - AUTH_REJECTION_TTL_MS - 60_000).toISOString();
   type Row = { name: string; status?: number; at?: string; level: "ok" | "warning" | "error"; usable: boolean; verified: boolean };
@@ -278,7 +278,7 @@ test("legacy top-level auth-state.json heals on read for typesafe without leakin
   const savedOpenRouter = process.env.OPENROUTER_API_KEY;
   process.env.TYPESAFE_API_KEY = "env-ts-key-0123456789abcdef";
   process.env.OPENROUTER_API_KEY = "env-or-key-0123456789abcdef";
-  mkdirSync(piTypesafeDir(), { recursive: true, mode: 0o700 });
+  mkdirSync(piDecisionDir(), { recursive: true, mode: 0o700 });
   const fresh = new Date(Date.now() - 60_000).toISOString();
   writeFileSync(authStatePath(), JSON.stringify({
     version: 1,

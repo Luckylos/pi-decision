@@ -27,7 +27,7 @@ const rejects = (code: string) => (error: unknown) => {
 
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedKeys = new Map<string, string | undefined>(["TYPESAFE_API_KEY", "SUBQ_API_KEY"].map(name => [name, process.env[name]]));
-const workspace = mkdtempSync(join(tmpdir(), "pi-typesafe-subq-"));
+const workspace = mkdtempSync(join(tmpdir(), "pi-decision-subq-"));
 let ledgerCount = 0;
 const ledgerPath = () => join(workspace, `ledger-${ledgerCount++}.json`);
 

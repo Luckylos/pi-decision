@@ -56,7 +56,7 @@ const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedGlobalFetch = globalThis.fetch;
 before(() => {
   // Auth state is written next to the key store; keep this run's records out of the developer's own store.
-  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-typesafe-bun-"));
+  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-decision-bun-"));
 });
 after(() => {
   if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = savedAgentDir;

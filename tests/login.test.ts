@@ -20,11 +20,11 @@ const originalFetch = globalThis.fetch;
 let customResult: string | undefined;
 let modelListCalls = 0;
 let decisionCalls = 0;
-const storedPath = () => join(temporary, "pi-typesafe", "auth.json");
+const storedPath = () => join(temporary, "pi-decision", "auth.json");
 const ctx = (hasUI = true) => ({ hasUI, ui: { custom: async () => customResult, input: async () => { throw new Error("plain input must not be used"); } } }) as unknown as ExtensionCommandContext;
 
 before(async () => {
-  temporary = await mkdtemp(join(tmpdir(), "pi-typesafe-login-"));
+  temporary = await mkdtemp(join(tmpdir(), "pi-decision-login-"));
   process.env.PI_CODING_AGENT_DIR = temporary;
   globalThis.fetch = async (input) => {
     if (String(input).endsWith("/v1/models")) {
@@ -118,10 +118,10 @@ test("another backend keeps its own key: its environment variable wins, otherwis
 
 test("judge-probe login isolates usage.json and restores auth-state.json when a candidate key is rejected", async () => {
   const savedOpenRouter = process.env.OPENROUTER_API_KEY;
-  const savedMaxDay = process.env.PI_TYPESAFE_MAX_REQUESTS_PER_DAY;
+  const savedMaxDay = process.env.PI_DECISION_MAX_REQUESTS_PER_DAY;
   const savedFetch = globalThis.fetch;
   delete process.env.OPENROUTER_API_KEY;
-  delete process.env.PI_TYPESAFE_MAX_REQUESTS_PER_DAY;
+  delete process.env.PI_DECISION_MAX_REQUESTS_PER_DAY;
   clearAuthState();
   await rm(usagePath(), { force: true });
   try {
@@ -145,7 +145,7 @@ test("judge-probe login isolates usage.json and restores auth-state.json when a 
     ledger.recordStart();
     ledger.recordSuccess(50, 0);
     const priorUsage = readFileSync(usagePath(), "utf8");
-    process.env.PI_TYPESAFE_MAX_REQUESTS_PER_DAY = "1";
+    process.env.PI_DECISION_MAX_REQUESTS_PER_DAY = "1";
     globalThis.fetch = async () => Response.json({ model: "typesafe/jev-1.13", answers: { key: { type: "noul", noul: 0.99 } }, usage: { input_tokens: 10, output_tokens: 0 } });
     customResult = "sk-or-good-key-0123456789";
     const result = await loginWithPrompt(ctx(), { backend: "openrouter" });
@@ -154,7 +154,7 @@ test("judge-probe login isolates usage.json and restores auth-state.json when a 
   } finally {
     globalThis.fetch = savedFetch;
     if (savedOpenRouter === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = savedOpenRouter;
-    if (savedMaxDay === undefined) delete process.env.PI_TYPESAFE_MAX_REQUESTS_PER_DAY; else process.env.PI_TYPESAFE_MAX_REQUESTS_PER_DAY = savedMaxDay;
+    if (savedMaxDay === undefined) delete process.env.PI_DECISION_MAX_REQUESTS_PER_DAY; else process.env.PI_DECISION_MAX_REQUESTS_PER_DAY = savedMaxDay;
     clearAuthState();
     await rm(usagePath(), { force: true });
   }

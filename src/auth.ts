@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { dirname, join } from "node:path";
 import { DEFAULT_BACKEND, resolveBackend } from "./backends.js";
 import type { BackendEndpoint, BackendSpec } from "./backends.js";
-import { credentialId, credentialsPath, keySituation, keySourceLabel, piTypesafeDir } from "./credentials.js";
+import { credentialId, credentialsPath, keySituation, keySourceLabel, piDecisionDir } from "./credentials.js";
 import type { KeySituation, KeySource } from "./credentials.js";
 import { TypeSafeIntegrationError } from "./errors.js";
 import type { IntegrationErrorCode } from "./errors.js";
@@ -130,7 +130,7 @@ export interface AuthState {
   readonly path: string;
   /** Why a stored key cannot be used, when that is the case. */
   readonly reason?: string;
-  /** Short human label for the key source: `TYPESAFE_API_KEY`, `OPENROUTER_API_KEY`, `/typesafe login`, `no key`, `unusable key`. */
+  /** Short human label for the key source: `TYPESAFE_API_KEY`, `OPENROUTER_API_KEY`, `/decision login`, `no key`, `unusable key`. */
   readonly keyName: string;
   /**
    * True when the key in effect was accepted by the backend (a login proves the backend it was asked for; a successful
@@ -150,7 +150,7 @@ export interface AuthState {
 
 /** The auth-state file: one small, owner-only record that outlives the process that wrote it. */
 export function authStatePath(): string {
-  return join(piTypesafeDir(), "auth-state.json");
+  return join(piDecisionDir(), "auth-state.json");
 }
 
 function parseRecord(raw: unknown): AuthRecord {
@@ -339,14 +339,14 @@ export function describeAuth(state: AuthState = authState()): AuthReport {
   if (config.local) {
     if (state.status === "missing") {
       const detail = state.reason ? ` (${state.reason})` : "";
-      return { level: "error", text: `${config.label}: not ready${detail} — run /typesafe model download to install local weights.${since}` };
+      return { level: "error", text: `${config.label}: not ready${detail} — run /decision model download to install local weights.${since}` };
     }
     return { level: "ok", text: `${config.label}: ${state.keyName} (ready).${since}` };
   }
   const label = `${config.label} key`;
   switch (state.status) {
     case "missing": {
-      const how = `a key is configured (/typesafe login${config.name && config.name !== DEFAULT_BACKEND ? ` ${config.name}` : ""} or ${config.keyEnv})`;
+      const how = `a key is configured (/decision login${config.name && config.name !== DEFAULT_BACKEND ? ` ${config.name}` : ""} or ${config.keyEnv})`;
       return { level: "error", text: `${label}: missing — every Jev judgment will fail until ${how}.${since}` };
     }
     case "unusable":

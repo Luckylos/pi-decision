@@ -203,8 +203,8 @@ jobs:
           const { errors, extensions } = loader.getExtensions();
           assert.deepEqual(errors, []);
           assert.equal(extensions[0]?.path, fileURLToPath(new URL('./src/extension.ts', import.meta.resolve('pi-decision/package.json'))));
-          assert.ok(extensions[0]?.commands.has('typesafe'));
-          assert.ok(extensions[0]?.tools.has('typesafe_evaluate'));
+          assert.ok(extensions[0]?.commands.has('decision'));
+          assert.ok(extensions[0]?.tools.has('decision_evaluate'));
           NODE
       - name: Checksum the verified tarball
         run: |

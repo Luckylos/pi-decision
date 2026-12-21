@@ -16,7 +16,7 @@ const reply = (inputTokens: number) => Response.json({ model: "drex-v2.0", answe
 
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedKeys = new Map<string, string | undefined>(["TYPESAFE_API_KEY", "NACE_API_KEY"].map(name => [name, process.env[name]]));
-const workspace = mkdtempSync(join(tmpdir(), "pi-typesafe-nace-"));
+const workspace = mkdtempSync(join(tmpdir(), "pi-decision-nace-"));
 let ledgerCount = 0;
 const ledgerPath = () => join(workspace, `ledger-${ledgerCount++}.json`);
 
@@ -180,7 +180,7 @@ test("a missing NACE_API_KEY names the login command and the variable", () => {
   assert.throws(() => createTypeSafe({ backend: "nace", fetch }), (error: unknown) => {
     assert.ok(error instanceof TypeSafeIntegrationError);
     assert.equal(error.code, "configuration");
-    assert.equal(error.message, "No API key. Run /typesafe login nace in Pi, or set NACE_API_KEY in the environment.");
+    assert.equal(error.message, "No API key. Run /decision login nace in Pi, or set NACE_API_KEY in the environment.");
     return true;
   });
   assert.equal(fetchCalls, 0);

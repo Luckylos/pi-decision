@@ -1,6 +1,6 @@
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { piTypesafeDir } from "./credentials.js";
+import { piDecisionDir } from "./credentials.js";
 
 /**
  * TypeSafe bills input tokens only; output is free. The default mirrors the $42-per-billion-input-token rate the README
@@ -28,7 +28,7 @@ export interface UsageReport extends UsageTotals {
 
 /**
  * Client-side spend caps. Every field is optional; an absent field is unlimited. Session caps come from the client
- * options only; day caps also read the `PI_TYPESAFE_MAX_*` environment variables so a headless run can bound itself
+ * options only; day caps also read the `PI_DECISION_MAX_*` environment variables so a headless run can bound itself
  * without editing code. A cap that is reached raises a `budget` error before the next request leaves the process.
  */
 export interface SpendCaps {
@@ -68,7 +68,7 @@ export function localDay(now: Date = new Date()): string {
 
 /** The stored ledger. Alongside the key store so one directory holds every pi-decision file. */
 export function usagePath(): string {
-  return join(piTypesafeDir(), "usage.json");
+  return join(piDecisionDir(), "usage.json");
 }
 
 /** Input-token cost, rounded to a micro-dollar so the number stays readable. */
@@ -271,7 +271,7 @@ export function takeLock(lock: string): LockOutcome {
   }
 }
 
-/** The caps a headless run may set without code: `PI_TYPESAFE_MAX_USD_PER_DAY` and its siblings. */
+/** The caps a headless run may set without code: `PI_DECISION_MAX_USD_PER_DAY` and its siblings. */
 export function capsFromEnvironment(env: NodeJS.ProcessEnv = process.env): SpendCaps {
   const number = (name: string): number | undefined => {
     const raw = env[name]?.trim();
@@ -279,9 +279,9 @@ export function capsFromEnvironment(env: NodeJS.ProcessEnv = process.env): Spend
     const value = Number(raw);
     return Number.isFinite(value) && value > 0 ? value : undefined;
   };
-  const maxRequestsPerDay = number("PI_TYPESAFE_MAX_REQUESTS_PER_DAY");
-  const maxInputTokensPerDay = number("PI_TYPESAFE_MAX_INPUT_TOKENS_PER_DAY");
-  const maxUsdPerDay = number("PI_TYPESAFE_MAX_USD_PER_DAY");
+  const maxRequestsPerDay = number("PI_DECISION_MAX_REQUESTS_PER_DAY");
+  const maxInputTokensPerDay = number("PI_DECISION_MAX_INPUT_TOKENS_PER_DAY");
+  const maxUsdPerDay = number("PI_DECISION_MAX_USD_PER_DAY");
   return {
     ...(maxRequestsPerDay === undefined ? {} : { maxRequestsPerDay: Math.floor(maxRequestsPerDay) }),
     ...(maxInputTokensPerDay === undefined ? {} : { maxInputTokensPerDay: Math.floor(maxInputTokensPerDay) }),

@@ -127,7 +127,7 @@ function readableTransport(inner: Fetch): Fetch {
 }
 
 export interface TypeSafeOptions {
-  /** Defaults to TYPESAFE_API_KEY, then the key saved by `/typesafe login`; never returned. */
+  /** Defaults to TYPESAFE_API_KEY, then the key saved by `/decision login`; never returned. */
   apiKey?: string;
   /** Judgment backend: a registry name or a caller-supplied endpoint. When omitted, routes to the default TypeSafe host. */
   backend?: BackendSpec;
@@ -370,7 +370,7 @@ function createLocalWardenS1Transport(): {
         "configuration",
         status.diagnostic
           ? `Warden-S1 is not ready: ${status.diagnostic}`
-          : "Warden-S1 local weights are not installed. Run /typesafe model download first.",
+          : "Warden-S1 local weights are not installed. Run /decision model download first.",
       );
     }
     cachedEndpoint = await ensureWardenS1Daemon({
@@ -431,7 +431,7 @@ export function createTypeSafe(options: TypeSafeOptions = {}): TypeSafe {
     if (situation.kind === "environment" || situation.kind === "stored") apiKey = situation.key;
   }
   if (!apiKey) {
-    const how = `Run /typesafe login${backend.name ? ` ${backend.name}` : ""} in Pi, or set ${backend.keyEnv}`;
+    const how = `Run /decision login${backend.name ? ` ${backend.name}` : ""} in Pi, or set ${backend.keyEnv}`;
     throw new TypeSafeIntegrationError("configuration", `No API key. ${how} in the environment.`);
   }
   const timeout = positiveInteger(options.timeoutMs ?? (backend.local ? LOCAL_DEFAULT_TIMEOUT_MS : 15_000), "timeoutMs");

@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomicSync } from "./atomic.js";
 import type { BackendSpec } from "./backends.js";
-import { piTypesafeDir } from "./credentials.js";
+import { piDecisionDir } from "./credentials.js";
 
 export const WARDEN_S1_HINT =
-  "Hint: Local 128K-context noul, choice, and score evaluations run offline in <1 GB RAM with no API key via warden-s1 (/typesafe model download).";
+  "Hint: Local 128K-context noul, choice, and score evaluations run offline in <1 GB RAM with no API key via warden-s1 (/decision model download).";
 
 export const WARDEN_S1_CREDIT =
   "Warden-S1 (Apache-2.0) by @devmortimer · https://x.com/devmortimer · https://ryanjoshuagapac.com/writing/warden-s1";
@@ -45,7 +45,7 @@ export function transitionWardenS1Hint(
 }
 
 export function extensionStatePath(): string {
-  return join(piTypesafeDir(), "state.json");
+  return join(piDecisionDir(), "state.json");
 }
 
 function readStateObject(path: string): { readonly ok: true; readonly data: Record<string, unknown> } | { readonly ok: false; readonly missing: boolean } {

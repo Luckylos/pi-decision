@@ -1,10 +1,10 @@
 # Contributing to pi-decision
 
-pi-decision is the TypeSafe client other Pi extensions build on: key storage, consent, budgets, validated responses, and the `typesafe_evaluate` tool. A small, predictable surface is the feature. Please keep it that way.
+pi-decision provides key storage, consent, budgets, validated responses and the `decision_evaluate` tool across decision providers. A small, predictable surface is the feature. Please keep it that way.
 
 ## Report
 
-- **A bug.** Use the "Bug" template with the Pi and pi-decision versions, the error text Pi showed, and the smallest sequence that reproduces it. `/typesafe status` output helps.
+- **A bug.** Use the "Bug" template with the Pi and pi-decision versions, the error text Pi showed, and the smallest sequence that reproduces it. `/decision status` output helps.
 - **A gap for extension authors.** Use the "Extension author request" template: what you are building, what the client does not let you do, and the smallest API that would.
 - **Security.** A way to expose a key, an upstream response body, or submitted content: use the private security advisory, not a public issue.
 

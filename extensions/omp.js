@@ -11,7 +11,7 @@ export default function ompTypeSafe(pi) {
       if (key === "appendEntry") {
         return (customType, data) => {
           target.appendEntry(customType, data);
-          target.sendMessage({ customType, content: "TypeSafe result", details: data, display: true, excludeFromContext: true });
+          target.sendMessage({ customType, content: "Decision result", details: data, display: true, excludeFromContext: true });
         };
       }
       const value = Reflect.get(target, key, target);

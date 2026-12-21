@@ -157,7 +157,7 @@ export async function loginWithPrompt(ctx: { hasUI: boolean }, options: LoginOpt
   };
 
   if (config.local) {
-    const error = new TypeSafeIntegrationError("configuration", `${config.label} runs locally on 127.0.0.1 and does not use an API key. Run /typesafe model download to install local weights.`);
+    const error = new TypeSafeIntegrationError("configuration", `${config.label} runs locally on 127.0.0.1 and does not use an API key. Run /decision model download to install local weights.`);
     advance({ type: "failed", error });
     throw error;
   }
@@ -239,7 +239,7 @@ export async function ensureApiKey(ctx: { hasUI: boolean }, options: LoginOption
   if (config.local) {
     const state = authState({ backend });
     if (state.usable) return { source: "local" };
-    throw new TypeSafeIntegrationError("configuration", `${config.label} local weights are not installed. Run /typesafe model download first.`);
+    throw new TypeSafeIntegrationError("configuration", `${config.label} local weights are not installed. Run /decision model download first.`);
   }
   const situation = keySituation(backend);
   if (situation.kind === "environment" || situation.kind === "stored") return { source: situation.kind };

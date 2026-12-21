@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { writeFileAtomicSync } from "./atomic.js";
-import { piTypesafeDir } from "./credentials.js";
+import { piDecisionDir } from "./credentials.js";
 import type { SessionRoute, ValidSessionRoute } from "./extension-core.js";
 
 export type Mode = { mode: "manual" | "off" } | ReturnType<typeof automatic> | { mode: "blocked" };
@@ -26,7 +26,7 @@ export function matches(mode: Mode, route: SessionRoute): boolean {
 }
 
 function modeFile() {
-  const dir = piTypesafeDir();
+  const dir = piDecisionDir();
   if (!isAbsolute(dir)) throw new Error("Use an absolute Pi agent directory.");
   return join(dir, "mode.json");
 }

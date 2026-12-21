@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createTypeSafe, choice, noul, score, normalizeEvaluationRequest, parseEvaluationRequest, authState, clearAuthState, openUsageLedger, DECISIONS_BACKENDS, TypeSafeIntegrationError } from "../src/index.js";
 import { AUTH_REJECTION_TTL_MS, authStatePath } from "../src/auth.js";
-import { piTypesafeDir } from "../src/credentials.js";
+import { piDecisionDir } from "../src/credentials.js";
 import { safeError } from "../src/errors.js";
 import { APIError } from "@typesafe-ai/sdk";
 import type { Questions, SystemOneRequest } from "../src/index.js";
@@ -27,7 +27,7 @@ const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedKey = process.env.TYPESAFE_API_KEY;
 before(() => {
   // Keep the developer's real stored key and environment out of these tests.
-  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-typesafe-client-"));
+  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-decision-client-"));
   delete process.env.TYPESAFE_API_KEY;
 });
 after(() => {
@@ -70,7 +70,7 @@ test("official SDK helpers, typed answers, metadata, and one batched network cal
 });
 
 test("an unreported token count is counted as nothing, not priced, and not printed as garbage", async () => {
-  const ledger = openUsageLedger({ path: join(mkdtempSync(join(tmpdir(), "pi-typesafe-null-usage-")), "usage.json") });
+  const ledger = openUsageLedger({ path: join(mkdtempSync(join(tmpdir(), "pi-decision-null-usage-")), "usage.json") });
   const client = createTypeSafe({ apiKey: "test-key", ledger, fetch: async () =>
     Response.json({ model: "jev-test", answers: { yes: { type: "noul", noul: 0.9 } }, usage: { input_tokens: null, output_tokens: null } }) });
   const result = await client.evaluate(sample());
@@ -265,7 +265,7 @@ test("HTTP advice names the backend that answered, covers 402, and quotes a nume
 });
 
 test("budget messages name the backend that refused, not TypeSafe", async () => {
-  const ledgerPath = () => join(mkdtempSync(join(tmpdir(), "pi-typesafe-budget-")), "usage.json");
+  const ledgerPath = () => join(mkdtempSync(join(tmpdir(), "pi-decision-budget-")), "usage.json");
   const session = createTypeSafe({ apiKey: "test-key", backend: "openrouter", maxRequests: 1, fetch: async () => responseFor(sample().questions) });
   await session.evaluate(sample());
   await assert.rejects(session.evaluate(sample()), error => error instanceof TypeSafeIntegrationError && error.message.startsWith("OpenRouter request limit reached (1 attempts per client instance)."), "session cap names OpenRouter");
@@ -283,7 +283,7 @@ test("budget messages name the backend that refused, not TypeSafe", async () => 
 
 test("a repeated identical 401 restarts the window instead of letting it expire", async () => {
   clearAuthState();
-  mkdirSync(piTypesafeDir(), { recursive: true, mode: 0o700 });
+  mkdirSync(piDecisionDir(), { recursive: true, mode: 0o700 });
   process.env.TYPESAFE_API_KEY = "offline-env-key-0123456789abcdef";
   try {
     const client = createTypeSafe({ apiKey: "test-key", fetch: async () => Response.json({ error: { message: "invalid key" } }, { status: 401 }) });
@@ -563,7 +563,7 @@ test("a TypeSafe key is never sent to another backend", () => {
       assert.ok(error instanceof TypeSafeIntegrationError);
       assert.equal(error.code, "configuration");
       assert.match(error.message, /OPENROUTER_API_KEY/);
-      assert.match(error.message, /\/typesafe login openrouter/);
+      assert.match(error.message, /\/decision login openrouter/);
       return true;
     });
   } finally {
@@ -674,7 +674,7 @@ test("a single client instance recovers auth state on 200 -> 401 -> 200 and via 
 });
 
 test("getSpend reports explicit BudgetState and never masks a reached daily cap", async () => {
-  const freshLedger = () => openUsageLedger({ path: join(mkdtempSync(join(tmpdir(), "pi-typesafe-budget-state-")), "usage.json") });
+  const freshLedger = () => openUsageLedger({ path: join(mkdtempSync(join(tmpdir(), "pi-decision-budget-state-")), "usage.json") });
 
   // Session cap only: within_budget -> session_cap_reached
   const sessionOnly = createTypeSafe({ apiKey: "test-key", maxRequests: 1, ledger: freshLedger(), fetch: async () => responseFor(sample().questions) });
@@ -695,7 +695,7 @@ test("getSpend reports explicit BudgetState and never masks a reached daily cap"
 });
 
 test("attempt accounting preserves requestsStarted === requestsSucceeded + requestsFailed across outcomes", async () => {
-  const ledger = openUsageLedger({ path: join(mkdtempSync(join(tmpdir(), "pi-typesafe-attempt-")), "usage.json") });
+  const ledger = openUsageLedger({ path: join(mkdtempSync(join(tmpdir(), "pi-decision-attempt-")), "usage.json") });
   let step = 0;
   const client = createTypeSafe({
     apiKey: "test-key",

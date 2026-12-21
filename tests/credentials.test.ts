@@ -13,7 +13,7 @@ let agentDir: string;
 const validKey = "ts_test_key_0123456789abcdef";
 
 before(() => {
-  agentDir = mkdtempSync(join(tmpdir(), "pi-typesafe-credentials-"));
+  agentDir = mkdtempSync(join(tmpdir(), "pi-decision-credentials-"));
   process.env.PI_CODING_AGENT_DIR = agentDir;
 });
 beforeEach(() => {
@@ -27,7 +27,7 @@ after(async () => {
 });
 
 test("credentials live under Pi's agent directory", () => {
-  assert.equal(credentialsPath(), join(agentDir, "pi-typesafe", "auth.json"));
+  assert.equal(credentialsPath(), join(agentDir, "pi-decision", "auth.json"));
 });
 
 test("store, read, and clear with owner-only permissions", () => {
@@ -35,7 +35,7 @@ test("store, read, and clear with owner-only permissions", () => {
   const path = storeApiKey(`  ${validKey}\n`);
   assert.equal(path, credentialsPath());
   assert.equal(statSync(path).mode & 0o777, 0o600);
-  assert.equal(statSync(join(agentDir, "pi-typesafe")).mode & 0o777, 0o700);
+  assert.equal(statSync(join(agentDir, "pi-decision")).mode & 0o777, 0o700);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, keys: { typesafe: validKey } });
   assert.deepEqual(resolveApiKey(), { key: validKey, source: "stored" });
   assert.equal(clearStoredApiKey(), true);
@@ -64,7 +64,7 @@ test("group- or world-readable credential files are refused", { skip: process.pl
 });
 
 test("corrupt or unexpected files are treated as no key", () => {
-  mkdirSync(join(agentDir, "pi-typesafe"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(agentDir, "pi-decision"), { recursive: true, mode: 0o700 });
   for (const content of ["not json", "[]", "{\"apiKey\": 5}", "{}"]) {
     writeFileSync(credentialsPath(), content, { mode: 0o600 });
     assert.equal(readStoredApiKey(), undefined);
@@ -82,7 +82,7 @@ test("createTypeSafe uses the stored key and listModels verifies it without spen
   assert.deepEqual(await client.listModels(), ["jev-latest"]);
   assert.ok(authorized);
   assert.equal(client.getUsage().requestsStarted, 0);
-  assert.throws(() => { clearStoredApiKey(); createTypeSafe(); }, (error: unknown) => error instanceof TypeSafeIntegrationError && /\/typesafe login/.test(error.message));
+  assert.throws(() => { clearStoredApiKey(); createTypeSafe(); }, (error: unknown) => error instanceof TypeSafeIntegrationError && /\/decision login/.test(error.message));
 });
 
 test("invalid keys fail verification with a safe message", async () => {
@@ -138,7 +138,7 @@ test("keySituation for another backend reads only that backend's variable, never
 test("keySourceLabel names each source", () => {
   assert.equal(keySourceLabel({ kind: "environment", key: "k" }), "TYPESAFE_API_KEY");
   assert.equal(keySourceLabel({ kind: "environment", key: "k", keyEnv: "OPENROUTER_API_KEY" }), "OPENROUTER_API_KEY");
-  assert.equal(keySourceLabel({ kind: "stored", key: "k", path: "/tmp/auth.json" }), "/typesafe login");
+  assert.equal(keySourceLabel({ kind: "stored", key: "k", path: "/tmp/auth.json" }), "/decision login");
   assert.equal(keySourceLabel({ kind: "missing" }), "no key");
   assert.equal(keySourceLabel({ kind: "unusable", path: "/tmp/auth.json", reason: "r" }), "unusable key");
 });
@@ -176,7 +176,7 @@ test("each backend keeps its own stored key, and an endpoint is keyed by its key
 
 test("a pre-0.12 store with a lone apiKey reads as the TypeSafe key", () => {
   const path = credentialsPath();
-  mkdirSync(join(agentDir, "pi-typesafe"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(agentDir, "pi-decision"), { recursive: true, mode: 0o700 });
   writeFileSync(path, `${JSON.stringify({ apiKey: validKey })}\n`, { mode: 0o600 });
   assert.equal(readStoredApiKey(), validKey);
   assert.equal(readStoredApiKey("subq"), undefined);

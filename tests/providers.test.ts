@@ -18,12 +18,12 @@ test("aliases share the client pipeline but isolate targets, auth, model overrid
   const env = process.env;
   process.env = { ...env, PI_CODING_AGENT_DIR: dir, BLUE_JUDGE_KEY: "synthetic-blue-key", GREEN_JUDGE_KEY: "synthetic-green-key" };
   t.after(() => { process.env = env; rmSync(dir, { recursive: true }); });
-  mkdirSync(join(dir,"pi-typesafe"));
-  const configure = (providers: unknown) => writeFileSync(join(dir,"pi-typesafe","providers.json"), JSON.stringify({providers}));
+  mkdirSync(join(dir,"pi-decision"));
+  const configure = (providers: unknown) => writeFileSync(join(dir,"pi-decision","providers.json"), JSON.stringify({providers}));
   configure({blue,green});
   const seen: unknown[] = [];
   for (const alias of ["blue","green"]) {
-    const route = resolveSessionRoute({PI_TYPESAFE_BACKEND:alias});
+    const route = resolveSessionRoute({PI_DECISION_BACKEND:alias});
     assert.equal(route.status,"valid");
     const client = createTypeSafe({backend:providerBackend(alias),fetch:async (url,init) => {
       const body = JSON.parse(String(init?.body));

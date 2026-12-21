@@ -17,7 +17,7 @@ const reply = (inputTokens: number | null, extra: Record<string, unknown> | stri
 };
 
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
-const workspace = mkdtempSync(join(tmpdir(), "pi-typesafe-openrouter-"));
+const workspace = mkdtempSync(join(tmpdir(), "pi-decision-openrouter-"));
 let ledgerCount = 0;
 const ledgerPath = () => join(workspace, `ledger-${ledgerCount++}.json`);
 before(() => {

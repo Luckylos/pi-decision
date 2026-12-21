@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { loadEnvFile } from 'node:process';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-// Optional: a private .env can supply TYPESAFE_API_KEY; otherwise use /typesafe login inside Pi.
+// Optional: a private .env can supply TYPESAFE_API_KEY; otherwise use /decision login inside Pi.
 try {
   loadEnvFile(join(root, '.env'));
 } catch {
-  // No .env present; the stored key from /typesafe login (if any) is used.
+  // No .env present; the stored key from /decision login (if any) is used.
 }
 // --no-extensions keeps an installed pi-decision (or other extensions) from loading alongside the working tree.
 const child = spawn('pi', ['--no-extensions', '-e', root, ...process.argv.slice(2)], {

@@ -8,7 +8,7 @@ import {
   DEFAULT_USD_PER_MTOK, LOCK_STALE_MS, LOCK_WAIT_MS, capsFromEnvironment, emptyTotals, estimateUsd, localDay, mergeCaps, openUsageLedger, probeLock, takeLock, transitionDeltaBuffer, usagePath,
 } from "../src/usage.js";
 
-const workspace = mkdtempSync(join(tmpdir(), "pi-typesafe-usage-"));
+const workspace = mkdtempSync(join(tmpdir(), "pi-decision-usage-"));
 const ledgerPath = (name: string) => join(workspace, `${name}.json`);
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour);
 
@@ -77,7 +77,7 @@ test("each cap stops the next request and names itself", () => {
 });
 
 test("caps come from the environment without ever raising the explicit cap", () => {
-  const environment = capsFromEnvironment({ PI_TYPESAFE_MAX_REQUESTS_PER_DAY: "500", PI_TYPESAFE_MAX_USD_PER_DAY: "2.5", PI_TYPESAFE_MAX_INPUT_TOKENS_PER_DAY: "nonsense" });
+  const environment = capsFromEnvironment({ PI_DECISION_MAX_REQUESTS_PER_DAY: "500", PI_DECISION_MAX_USD_PER_DAY: "2.5", PI_DECISION_MAX_INPUT_TOKENS_PER_DAY: "nonsense" });
   assert.deepEqual(environment, { maxRequestsPerDay: 500, maxUsdPerDay: 2.5 });
   assert.deepEqual(mergeCaps({ maxRequests: 20, maxUsdPerDay: 1 }, environment), { maxRequests: 20, maxRequestsPerDay: 500, maxUsdPerDay: 1 });
   assert.deepEqual(mergeCaps({}, {}), {});
@@ -99,7 +99,7 @@ test("the default usage path sits with the key store", () => {
   const saved = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = workspace;
   try {
-    assert.equal(usagePath(), join(workspace, "pi-typesafe", "usage.json"));
+    assert.equal(usagePath(), join(workspace, "pi-decision", "usage.json"));
     assert.equal(localDay(at(7)), "2026-01-07");
   } finally {
     if (saved === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = saved;

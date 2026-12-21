@@ -15,7 +15,7 @@ const reply = (inputTokens: number) => Response.json({ model: "d1", answers: { y
 
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedKeys = new Map<string, string | undefined>(["TYPESAFE_API_KEY", "LIQUID_API_KEY"].map(name => [name, process.env[name]]));
-const workspace = mkdtempSync(join(tmpdir(), "pi-typesafe-liquid-"));
+const workspace = mkdtempSync(join(tmpdir(), "pi-decision-liquid-"));
 let ledgerCount = 0;
 const ledgerPath = () => join(workspace, `ledger-${ledgerCount++}.json`);
 

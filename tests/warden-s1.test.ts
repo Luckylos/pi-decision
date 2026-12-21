@@ -30,9 +30,9 @@ const ENV_KEYS = [
   "PI_WARDEN_CACHE_DIR",
   "PI_WARDEN_ONNX_PROVIDERS",
   "PI_WARDEN_S1_MOCK_WEIGHTS",
-  "PI_TYPESAFE_BACKEND",
-  "PI_TYPESAFE_MODEL",
-  "PI_TYPESAFE_ENABLED",
+  "PI_DECISION_BACKEND",
+  "PI_DECISION_MODEL",
+  "PI_DECISION_ENABLED",
   "TYPESAFE_API_KEY",
   "OPENROUTER_API_KEY",
 ] as const;
@@ -52,8 +52,8 @@ let cacheDir = "";
 
 beforeEach(() => {
   for (const key of ENV_KEYS) delete process.env[key];
-  agentDir = makeTempDir("pi-typesafe-ws1-agent-");
-  cacheDir = makeTempDir("pi-typesafe-ws1-cache-");
+  agentDir = makeTempDir("pi-decision-ws1-agent-");
+  cacheDir = makeTempDir("pi-decision-ws1-cache-");
   process.env.PI_CODING_AGENT_DIR = agentDir;
   process.env.PI_WARDEN_CACHE_DIR = cacheDir;
   globalThis.fetch = originalFetch;
@@ -95,8 +95,8 @@ async function loadExtension(hasUI = true): Promise<LoadedPi> {
   await loader.reload();
   const loaded = loader.getExtensions().extensions[0];
   assert.ok(loaded, "extension loaded");
-  const command = loaded.commands.get("typesafe");
-  const tool = loaded.tools.get("typesafe_evaluate");
+  const command = loaded.commands.get("decision");
+  const tool = loaded.tools.get("decision_evaluate");
   assert.ok(command && tool);
   const notices: Array<{ text: string; level?: string | undefined }> = [];
   const confirms: string[] = [];
@@ -204,7 +204,7 @@ test("one-time Warden-S1 hint fires at most once across sessions on missing clou
   assert.equal(firstNotice.includes("  "), false, firstNotice);
   assert.equal(existsSync(extensionStatePath()), true, "persisted state.json");
   assert.equal(readWardenS1HintState(), "shown");
-  assert.equal(existsSync(join(agentDir, "pi-typesafe", "auth.json")), false);
+  assert.equal(existsSync(join(agentDir, "pi-decision", "auth.json")), false);
   assert.equal(existsSync(usagePath()), false);
 
   await first.runCommand("status");
@@ -231,7 +231,7 @@ test("one-time hint fires on cloud HTTP 400 >33K-token context error, byte budge
 
   // Non-triggering cloud errors must never fire the hint.
   process.env.TYPESAFE_API_KEY = "ts_fake_key_0123456789abcdef";
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   const pi1 = await loadExtension();
   await pi1.startSession();
   for (const status of [400, 401, 402, 403, 500] as const) {
@@ -271,7 +271,7 @@ test("one-time hint fires on cloud HTTP 400 >33K-token context error, byte budge
 
 test("quiet maker credit appears only on model download/status and status/help footers, never in tool results or session_start", async () => {
   process.env.TYPESAFE_API_KEY = "ts_fake_key_0123456789abcdef";
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   const pi = await loadExtension();
   await pi.startSession();
   assert.equal(pi.notices.some(n => n.text.includes("@devmortimer")), false, "never in session_start");
@@ -330,7 +330,7 @@ test("warden-s1 backend requires no API key, normalizes score legends, prices at
   assert.equal(missingAuth.verified, false);
   const missingDesc = describeAuth(missingAuth);
   assert.equal(missingDesc.level, "error");
-  assert.ok(missingDesc.text.includes("/typesafe model download"), missingDesc.text);
+  assert.ok(missingDesc.text.includes("/decision model download"), missingDesc.text);
   assert.equal(missingDesc.text.includes("TYPESAFE_API_KEY"), false);
 
   // Injected fetch works with no API key and normalizes array legend to indexed object.
@@ -371,7 +371,7 @@ test("warden-s1 backend requires no API key, normalizes score legends, prices at
 });
 
 test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey, omits warden-s1 from login/logout completions, and never fires hint", async () => {
-  process.env.PI_TYPESAFE_BACKEND = "warden-s1";
+  process.env.PI_DECISION_BACKEND = "warden-s1";
   const pi = await loadExtension();
 
   await assert.rejects(
@@ -380,7 +380,7 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   );
   await assert.rejects(
     ensureApiKey(pi.ctx, { backend: "warden-s1" }),
-    (err: unknown) => err instanceof TypeSafeIntegrationError && err.code === "configuration" && err.message.includes("/typesafe model download"),
+    (err: unknown) => err instanceof TypeSafeIntegrationError && err.code === "configuration" && err.message.includes("/decision model download"),
   );
   assert.throws(
     () => storeApiKey("ts_fake_key_0123456789abcdef", "warden-s1"),
@@ -399,7 +399,7 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   assert.ok((pi.notices.at(-1)?.text ?? "").includes("does not use an API key"));
   await pi.runCommand("logout");
   assert.ok((pi.notices.at(-1)?.text ?? "").includes("stores no API key"));
-  assert.equal(existsSync(join(agentDir, "pi-typesafe", "auth.json")), false);
+  assert.equal(existsSync(join(agentDir, "pi-decision", "auth.json")), false);
 
   await pi.runCommand("status");
   const statusText = pi.notices.at(-1)?.text ?? "";
@@ -410,17 +410,17 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   assert.equal(statusText.includes("  "), false, statusText);
 
   await pi.runCommand("enable");
-  assert.ok((pi.notices.at(-1)?.text ?? "").includes("/typesafe model download"));
+  assert.ok((pi.notices.at(-1)?.text ?? "").includes("/decision model download"));
 
-  // Without weights or daemon, live client.evaluate rejects with configuration naming /typesafe model download without touching usage.json.
+  // Without weights or daemon, live client.evaluate rejects with configuration naming /decision model download without touching usage.json.
   const liveClient = createTypeSafe({ backend: "warden-s1" });
   await assert.rejects(
     liveClient.evaluate({ state: "hello", questions: { q: noul("Hi?") } }),
-    (err: unknown) => err instanceof TypeSafeIntegrationError && err.code === "configuration" && err.message.includes("/typesafe model download"),
+    (err: unknown) => err instanceof TypeSafeIntegrationError && err.code === "configuration" && err.message.includes("/decision model download"),
   );
   assert.equal(existsSync(usagePath()), false, "missing weights must not write usage.json");
 
-  // With mock weights enabled, authState and ensureApiKey report local readiness and /typesafe enable succeeds.
+  // With mock weights enabled, authState and ensureApiKey report local readiness and /decision enable succeeds.
   process.env[MOCK_WEIGHTS_ENV] = "1";
   assert.equal(authState({ backend: "warden-s1" }).usable, true);
   assert.equal(authState({ backend: "warden-s1" }).status, "verified");
@@ -428,10 +428,10 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   await pi.runCommand("enable");
   assert.ok(pi.confirms.at(-1)?.includes("stay on 127.0.0.1"), pi.confirms.at(-1));
   assert.ok(pi.confirms.at(-1)?.includes("$0 spend, no API key, and no external data transmission"), pi.confirms.at(-1));
-  assert.ok((pi.notices.at(-1)?.text ?? "").includes("TypeSafe enabled."));
+  assert.ok((pi.notices.at(-1)?.text ?? "").includes("Decision enabled."));
 });
 
-test("/typesafe model download reports completion with maker credit when already verified", async () => {
+test("/decision model download reports completion with maker credit when already verified", async () => {
   // Seed a verified ready manifest for the active host runtime so download command completes offline.
   const initial = getWardenS1Status(undefined, { refreshProbe: true });
   mkdirSync(initial.modelDir, { recursive: true });
@@ -521,7 +521,7 @@ test("downloadWardenS1 rejects a SHA-256 mismatch without marking weights ready"
 
 test("mock-weights loopback singleton daemon: cold-start spawn, typed answers, >64 KiB payload, $0 spend, and second client attach", async () => {
   process.env[MOCK_WEIGHTS_ENV] = "1";
-  process.env.PI_TYPESAFE_BACKEND = "warden-s1";
+  process.env.PI_DECISION_BACKEND = "warden-s1";
   try {
     const client1 = createTypeSafe({ backend: "warden-s1" });
     const models = await client1.listModels();
@@ -567,7 +567,7 @@ test("mock-weights loopback singleton daemon: cold-start spawn, typed answers, >
     assert.equal(daemonStatus.stats?.pid, meta1.pid);
     assert.ok((daemonStatus.stats?.requests_served ?? 0) >= 2);
 
-    // /typesafe model status reports the live singleton daemon and maker credit.
+    // /decision model status reports the live singleton daemon and maker credit.
     const pi = await loadExtension();
     await pi.runCommand("model status");
     const statusText = pi.notices.at(-1)?.text ?? "";

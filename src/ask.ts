@@ -9,7 +9,7 @@ export type Judge = Pick<TypeSafe, "evaluate">;
 /** Default per-ask deadline; matches the client's own request timeout. */
 export const DEFAULT_ASK_TIMEOUT_MS = 15_000;
 
-const FALLBACK_MESSAGE = "TypeSafe request failed.";
+const FALLBACK_MESSAGE = "Decision request failed.";
 
 /** The deadline, plus what `evaluate` takes: the caller's signal, and the session and trace the request carries. */
 export interface AskOptions extends EvaluationOptions {
@@ -32,11 +32,11 @@ export type AskAnswer<Q extends Questions> =
   | { readonly ok: false; readonly error: string; readonly errorCode?: IntegrationErrorCode };
 
 /**
- * One typed Jev request that never throws: a failure comes back as `{ ok: false }` with pi-decision's own message
+ * One typed decision request that never throws: a failure comes back as `{ ok: false }` with pi-decision's own message
  * (which carries no upstream body, header, key, or submitted state) and its code, so a caller can stop asking after a
  * `budget` error. The per-ask timeout is merged into the caller's signal, so either can cancel the request.
  *
- * This is the author-facing "ask Jev" seam. Agents get the same admission through the `typesafe_evaluate` tool; the two
+ * This is the author-facing "ask a decision model" seam. Agents get the same admission through the `decision_evaluate` tool; the two
  * share `prepareEvaluationRequest`, so what one accepts the other accepts.
  */
 export async function ask<Q extends Questions>(judge: Judge, request: SystemOneRequest<Q>, options: AskOptions = {}): Promise<AskAnswer<Q>> {

@@ -19,24 +19,24 @@ export type KeySituation =
   | { readonly kind: "unusable"; readonly path: string; readonly reason: string };
 
 /** Mirrors Pi's agent directory rule; every pi-decision file lives in this one directory. */
-export function piTypesafeDir(): string {
+export function piDecisionDir(): string {
   const configured = process.env.PI_CODING_AGENT_DIR?.trim();
   const agentDir = configured
     ? (configured === "~" || configured.startsWith("~/") ? join(homedir(), configured.slice(1)) : configured)
     : join(homedir(), ".pi", "agent");
-  return join(agentDir, "pi-typesafe");
+  return join(agentDir, "pi-decision");
 }
 
 /** Where the key lives, next to Pi's own auth.json. */
 export function credentialsPath(): string {
-  return join(piTypesafeDir(), "auth.json");
+  return join(piDecisionDir(), "auth.json");
 }
 
 /** Accepts the key only when it is a plausible token; never logs or echoes the value. */
 export function normalizeApiKey(value: unknown): string {
   const key = typeof value === "string" ? value.trim() : "";
   if (key.length < 16 || key.length > 512 || /\s/.test(key) || /[^\x21-\x7e]/.test(key)) {
-    throw new TypeSafeIntegrationError("validation", "That does not look like a TypeSafe API key. Copy the complete key from console.typesafe.ai and try again; nothing was saved.");
+    throw new TypeSafeIntegrationError("validation", "Invalid API key. Enter 16–512 printable ASCII characters without spaces. Nothing was saved.");
   }
   return key;
 }
@@ -74,7 +74,7 @@ export function readStoredApiKey(backend: BackendSpec = DEFAULT_BACKEND): string
   try {
     if (process.platform !== "win32" && (statSync(path).mode & 0o077) !== 0) {
       // Refuse to use a key other local users can read; the user must fix permissions or log in again.
-      throw new TypeSafeIntegrationError("configuration", `Refusing to read ${path}: it is readable by other users. Run chmod 600 on it, or run /typesafe logout and /typesafe login.`);
+      throw new TypeSafeIntegrationError("configuration", `Refusing to read ${path}: it is readable by other users. Run chmod 600 on it, or run /decision logout and /decision login.`);
     }
     return readStoredKeys()[credentialId(backend)];
   } catch (error) {
@@ -111,7 +111,7 @@ export function keySituation(backend: BackendSpec = DEFAULT_BACKEND): KeySituati
 export function keySourceLabel(situation: KeySituation): string {
   switch (situation.kind) {
     case "environment": return situation.keyEnv ?? TYPESAFE_KEY_ENV;
-    case "stored": return "/typesafe login";
+    case "stored": return "/decision login";
     case "missing": return "no key";
     case "unusable": return "unusable key";
   }

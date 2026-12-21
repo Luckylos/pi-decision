@@ -15,7 +15,7 @@ import type { Questions, SystemOneRequest } from "../src/index.js";
 const sample = { state: "synthetic", questions: { yes: noul("Is this synthetic?") } };
 const manyQuestions = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`q${index}`, noul(`Question ${index}?`)]));
 
-const workspace = mkdtempSync(join(tmpdir(), "pi-typesafe-batch-"));
+const workspace = mkdtempSync(join(tmpdir(), "pi-decision-batch-"));
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedKey = process.env.TYPESAFE_API_KEY;
 before(() => {

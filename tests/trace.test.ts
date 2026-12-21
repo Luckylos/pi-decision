@@ -22,7 +22,7 @@ const wireTrace = { trace_id: "trace-abc123", trace_name: "triage", span_name: "
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 before(() => {
   // The default ledger and auth state land in a temporary directory, never the developer's own.
-  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-typesafe-trace-"));
+  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-decision-trace-"));
 });
 after(() => {
   if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = savedAgentDir;

@@ -50,7 +50,7 @@ test("ask passes the session and trace to evaluate and returns the response id a
   assert.equal(Object.hasOwn(plain, "provider"), false);
 });
 
-test("a typed failure comes back as data, with pi-typesafe's own code and message", async () => {
+test("a typed failure comes back as data, with pi-decision's own code and message", async () => {
   const budget = await ask({ evaluate: async () => { throw new TypeSafeIntegrationError("budget", "TypeSafe request limit reached (1 attempts per client instance)."); } }, request);
   assert.deepEqual(budget, { ok: false, error: "TypeSafe request limit reached (1 attempts per client instance).", errorCode: "budget" });
   const http = await ask({ evaluate: async () => { throw new TypeSafeIntegrationError("http", "TypeSafe returned HTTP 401. Check TYPESAFE_API_KEY. No automatic retry was made.", 401); } }, request);
@@ -60,7 +60,7 @@ test("a typed failure comes back as data, with pi-typesafe's own code and messag
 
 test("an unknown failure is replaced by a fixed message so nothing from the transport escapes", async () => {
   const answer = await ask({ evaluate: async () => { throw new Error("upstream body with a key: sk-secret"); } }, request);
-  assert.deepEqual(answer, { ok: false, error: "TypeSafe request failed." });
+  assert.deepEqual(answer, { ok: false, error: "Decision request failed." });
   assert.equal(JSON.stringify(answer).includes("sk-secret"), false);
 });
 
@@ -139,6 +139,6 @@ test("classifyError and TypeSafeIntegrationError.disposition classify every tran
   const plain429 = { ok: false as const, errorCode: "http" as const, error: "TypeSafe returned HTTP 429. Check your account quota and try again later. Retry after 7 seconds. No automatic retry was made." };
   assert.deepEqual(classifyError(plain429), { status: "transient", retryable: true, retryAfterSeconds: 7 });
 
-  const plainUnknown = { ok: false as const, error: "TypeSafe request failed." };
+  const plainUnknown = { ok: false as const, error: "Decision request failed." };
   assert.deepEqual(classifyError(plainUnknown), { status: "permanent", retryable: false, target: "response" });
 });

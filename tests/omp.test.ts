@@ -65,16 +65,16 @@ let ompTypeSafe: (pi: unknown) => void;
 let hooks: ReturnType<typeof registerHooks>;
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedKey = process.env.TYPESAFE_API_KEY;
-const savedBackend = process.env.PI_TYPESAFE_BACKEND;
-const savedModel = process.env.PI_TYPESAFE_MODEL;
+const savedBackend = process.env.PI_DECISION_BACKEND;
+const savedModel = process.env.PI_DECISION_MODEL;
 const originalFetch = globalThis.fetch;
 
 before(async () => {
-  temporary = await mkdtemp(join(tmpdir(), "pi-typesafe-omp-"));
+  temporary = await mkdtemp(join(tmpdir(), "pi-decision-omp-"));
   process.env.PI_CODING_AGENT_DIR = temporary;
   delete process.env.TYPESAFE_API_KEY;
-  delete process.env.PI_TYPESAFE_BACKEND;
-  delete process.env.PI_TYPESAFE_MODEL;
+  delete process.env.PI_DECISION_BACKEND;
+  delete process.env.PI_DECISION_MODEL;
   hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier === "@oh-my-pi/pi-tui/text/width") return { url: STUB_URL, shortCircuit: true };
@@ -90,8 +90,8 @@ after(async () => {
   globalThis.fetch = originalFetch;
   if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
   if (savedKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = savedKey;
-  if (savedBackend === undefined) delete process.env.PI_TYPESAFE_BACKEND; else process.env.PI_TYPESAFE_BACKEND = savedBackend;
-  if (savedModel === undefined) delete process.env.PI_TYPESAFE_MODEL; else process.env.PI_TYPESAFE_MODEL = savedModel;
+  if (savedBackend === undefined) delete process.env.PI_DECISION_BACKEND; else process.env.PI_DECISION_BACKEND = savedBackend;
+  if (savedModel === undefined) delete process.env.PI_DECISION_MODEL; else process.env.PI_DECISION_MODEL = savedModel;
   await rm(temporary, { recursive: true, force: true });
 });
 
@@ -99,12 +99,12 @@ test("OMP entry binds host methods, bridges entry rendering and appendEntry, and
   const host = new FakeOmpHost();
   ompTypeSafe(host);
 
-  assert.ok(host.commands.has("typesafe"));
-  assert.ok(host.tools.has("typesafe_evaluate"));
-  assert.ok(host.messageRenderers.has("typesafe-result"));
+  assert.ok(host.commands.has("decision"));
+  assert.ok(host.tools.has("decision_evaluate"));
+  assert.ok(host.messageRenderers.has("decision-result"));
   assert.ok(host.registeredCount() >= 4, "private-field methods on the host class ran with bound this");
 
-  const storedPath = join(temporary, "pi-typesafe", "auth.json");
+  const storedPath = join(temporary, "pi-decision", "auth.json");
   const notices: string[] = [];
   const inputCalls: Array<{ title: string; placeholder: string; options: unknown }> = [];
   let nextInput: string | undefined;
@@ -121,7 +121,7 @@ test("OMP entry binds host methods, bridges entry rendering and appendEntry, and
     },
   };
 
-  const command = host.commands.get("typesafe")!;
+  const command = host.commands.get("decision")!;
 
   // Cancel leaves store untouched.
   nextInput = undefined;
@@ -136,7 +136,7 @@ test("OMP entry binds host methods, bridges entry rendering and appendEntry, and
   assert.equal(existsSync(storedPath), false);
   assert.match(notices.at(-1) ?? "", /rejected|401/i);
 
-  // Verified key saves with owner-only permissions and works for /typesafe test.
+  // Verified key saves with owner-only permissions and works for /decision test.
   globalThis.fetch = async (input) => {
     if (String(input).endsWith("/v1/models")) {
       return Response.json({ models: [{ name: "jev-latest", description: "", release_date: "2026-01-01" }] });
@@ -165,16 +165,16 @@ test("OMP entry binds host methods, bridges entry rendering and appendEntry, and
   assert.equal(host.appendedEntries.length, 1, `test failed: ${notices.at(-1)}`);
   const appended = host.appendedEntries[0];
   assert.ok(appended);
-  assert.equal(appended.customType, "typesafe-result");
+  assert.equal(appended.customType, "decision-result");
   assert.equal(host.sentMessages.length, 1);
   const sent = host.sentMessages[0];
   assert.ok(sent);
-  assert.equal(sent.customType, "typesafe-result");
+  assert.equal(sent.customType, "decision-result");
   assert.equal(sent.display, true);
   assert.equal(sent.excludeFromContext, true);
   assert.equal(sent.details, appended.data);
 
-  const renderer = host.messageRenderers.get("typesafe-result")!;
+  const renderer = host.messageRenderers.get("decision-result")!;
   const renderedDefault = renderer({ details: sent.details }, undefined, undefined);
   assert.ok(renderedDefault.render(120).some(line => line.includes("billing")));
   renderedDefault.invalidate();
@@ -182,7 +182,7 @@ test("OMP entry binds host methods, bridges entry rendering and appendEntry, and
   const renderedExpanded = renderer({ details: sent.details }, { expanded: true }, undefined);
   assert.ok(renderedExpanded.render(200).some(line => line.includes('"billing":0.91')));
 
-  const tool = host.tools.get("typesafe_evaluate")!;
+  const tool = host.tools.get("decision_evaluate")!;
   const callComponent = tool.renderCall!({ questions: { urgent: {} } });
   const callLine = callComponent.render(80)[0] ?? "";
   assert.ok(callLine.includes("1 questions"));

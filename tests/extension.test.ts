@@ -23,9 +23,9 @@ let extension: Extension;
 let tool: RegisteredTool;
 let command: RegisteredCommand;
 const savedKey = process.env.TYPESAFE_API_KEY;
-const savedEnabled = process.env.PI_TYPESAFE_ENABLED;
-const savedBackend = process.env.PI_TYPESAFE_BACKEND;
-const savedModel = process.env.PI_TYPESAFE_MODEL;
+const savedEnabled = process.env.PI_DECISION_ENABLED;
+const savedBackend = process.env.PI_DECISION_BACKEND;
+const savedModel = process.env.PI_DECISION_MODEL;
 const savedOpenRouterKey = process.env.OPENROUTER_API_KEY;
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const originalFetch = globalThis.fetch;
@@ -51,8 +51,8 @@ const runTool = (signal?: AbortSignal) => Reflect.apply(tool.definition.execute,
 ]);
 
 before(async () => {
-  temporary = await mkdtemp(join(tmpdir(), "pi-typesafe-test-"));
-  delete process.env.PI_TYPESAFE_ENABLED;
+  temporary = await mkdtemp(join(tmpdir(), "pi-decision-test-"));
+  delete process.env.PI_DECISION_ENABLED;
   process.env.PI_CODING_AGENT_DIR = temporary;
   process.env.TYPESAFE_API_KEY = "offline-test-key";
   globalThis.fetch = async (input) => {
@@ -76,8 +76,8 @@ before(async () => {
   const loaded = result.extensions[0];
   assert.ok(loaded);
   extension = loaded;
-  const registeredTool = extension.tools.get("typesafe_evaluate");
-  const registeredCommand = extension.commands.get("typesafe");
+  const registeredTool = extension.tools.get("decision_evaluate");
+  const registeredCommand = extension.commands.get("decision");
   assert.ok(registeredTool);
   assert.ok(registeredCommand);
   tool = registeredTool;
@@ -87,9 +87,9 @@ before(async () => {
 after(async () => {
   globalThis.fetch = originalFetch;
   if (savedKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = savedKey;
-  if (savedEnabled === undefined) delete process.env.PI_TYPESAFE_ENABLED; else process.env.PI_TYPESAFE_ENABLED = savedEnabled;
-  if (savedBackend === undefined) delete process.env.PI_TYPESAFE_BACKEND; else process.env.PI_TYPESAFE_BACKEND = savedBackend;
-  if (savedModel === undefined) delete process.env.PI_TYPESAFE_MODEL; else process.env.PI_TYPESAFE_MODEL = savedModel;
+  if (savedEnabled === undefined) delete process.env.PI_DECISION_ENABLED; else process.env.PI_DECISION_ENABLED = savedEnabled;
+  if (savedBackend === undefined) delete process.env.PI_DECISION_BACKEND; else process.env.PI_DECISION_BACKEND = savedBackend;
+  if (savedModel === undefined) delete process.env.PI_DECISION_MODEL; else process.env.PI_DECISION_MODEL = savedModel;
   if (savedOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = savedOpenRouterKey;
   if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
   if (temporary) await rm(temporary, { recursive: true, force: true });
@@ -97,7 +97,10 @@ after(async () => {
 
 test("Pi loads a tool, a slash command, and a result renderer without network calls", async () => {
   assert.equal(networkCalls, 0);
-  assert.equal(tool.definition.name, "typesafe_evaluate");
+  assert.equal(tool.definition.name, "decision_evaluate");
+  assert.equal(tool.definition.exposure, "model-only");
+  assert.doesNotMatch(JSON.stringify(tool.definition.parameters), /Jev|jev-latest/);
+  assert.doesNotMatch(tool.definition.description + tool.definition.promptSnippet, /opt-in|TypeSafe|Jev/);
   const completions = await command.getArgumentCompletions?.("pla");
   assert.ok(completions?.some(item => item.value === "playground"));
   assert.ok(tool.definition.promptGuidelines?.some(text => /one question per item per dimension/.test(text)));
@@ -192,14 +195,14 @@ test("test command requires confirmation and does not enable agent calls", async
 
 test("login verifies, stores with owner-only permissions, and never echoes the key", async () => {
   delete process.env.TYPESAFE_API_KEY;
-  const storedPath = join(temporary, "pi-typesafe", "auth.json");
+  const storedPath = join(temporary, "pi-decision", "auth.json");
   customResult = undefined;
   await runCommand("login");
   assert.ok(notices.at(-1)?.includes("cancelled"));
   assert.equal(existsSync(storedPath), false);
   customResult = "nope";
   await runCommand("login");
-  assert.ok(notices.at(-1)?.includes("does not look like"));
+  assert.ok(notices.at(-1)?.includes("Invalid API key"));
   assert.equal(modelListCalls, 0);
   assert.equal(existsSync(storedPath), false);
   customResult = "ts_live_key_0123456789abcdef";
@@ -209,9 +212,9 @@ test("login verifies, stores with owner-only permissions, and never echoes the k
   assert.equal(notices.some(text => text.includes("ts_live_key")), false);
   assert.equal(statSync(storedPath).mode & 0o777, 0o600);
   await runCommand("status");
-  assert.ok(notices.at(-1)?.includes("TypeSafe key: /typesafe login"));
+  assert.ok(notices.at(-1)?.includes("TypeSafe key: /decision login"));
   await runCommand("setup");
-  assert.ok(notices.at(-1)?.includes("configured via /typesafe login"));
+  assert.ok(notices.at(-1)?.includes("configured via /decision login"));
   // The stored key powers the real tool after consent.
   confirmResult = true;
   await runCommand("enable");
@@ -230,7 +233,7 @@ test("new sessions reset opt-in; headless opt-in is explicit", async () => {
   assert.ok(handlers?.length);
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "new" }, ctx]);
   await assert.rejects(runTool(), /disabled/);
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   await runTool();
   assert.equal(networkCalls, 3);
@@ -240,7 +243,7 @@ test("new sessions reset opt-in; headless opt-in is explicit", async () => {
 
 test("an enabled session with no key announces that judgments will fail", async () => {
   delete process.env.TYPESAFE_API_KEY;
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   const handlers = extension.handlers.get("session_start") ?? [];
   const before = notices.length;
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
@@ -255,7 +258,7 @@ test("an enabled session with no key announces that judgments will fail", async 
 });
 
 test("a rejected key is called out once per session and shows up in status", async () => {
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   const handlers = extension.handlers.get("session_start") ?? [];
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   const before = notices.length;
@@ -277,7 +280,7 @@ test("a rejected key is called out once per session and shows up in status", asy
 
 test("a 403 is one refused request, never a dead key", async () => {
   clearAuthState();
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   const handlers = extension.handlers.get("session_start") ?? [];
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   // The key was accepted before this session met the refusal.
@@ -301,7 +304,7 @@ test("a 403 is one refused request, never a dead key", async () => {
 });
 
 test("the registered tool admits the same near-miss aliases as the library", async () => {
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   const handlers = extension.handlers.get("session_start");
   for (const handler of handlers ?? []) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   const before = networkCalls;
@@ -334,11 +337,13 @@ test("Git installation loads the declared Pi entry without dist or dev dependenc
   const { errors, extensions } = loader.getExtensions();
   assert.deepEqual(errors, []);
   assert.equal(extensions[0]?.path, join(root, "src", "extension.ts"));
-  assert.ok(extensions[0]?.commands.has("typesafe"));
-  assert.ok(extensions[0]?.tools.has("typesafe_evaluate"));
+  assert.ok(extensions[0]?.commands.has("decision"));
+  assert.equal(extensions[0]?.commands.has("typesafe"), false);
+  assert.equal(extensions[0]?.tools.has("typesafe_evaluate"), false);
+  assert.ok(extensions[0]?.tools.has("decision_evaluate"));
 });
 
-/** The extension resolves its backend once at load time, so a new PI_TYPESAFE_BACKEND needs a fresh module instance. */
+/** The extension resolves its backend once at load time, so a new PI_DECISION_BACKEND needs a fresh module instance. */
 async function reloadExtension() {
   const loader = new DefaultResourceLoader({
     cwd: temporary,
@@ -352,8 +357,8 @@ async function reloadExtension() {
   assert.deepEqual(result.errors, [], "native Pi loader must accept the extension under a backend override");
   const loaded = result.extensions[0];
   assert.ok(loaded);
-  const scopedTool = loaded.tools.get("typesafe_evaluate");
-  const scopedCommand = loaded.commands.get("typesafe");
+  const scopedTool = loaded.tools.get("decision_evaluate");
+  const scopedCommand = loaded.commands.get("decision");
   assert.ok(scopedTool);
   assert.ok(scopedCommand);
   return { command: scopedCommand, tool: scopedTool, loaded, runtime: result.runtime };
@@ -366,9 +371,9 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
   try {
     process.env.PI_CODING_AGENT_DIR = isolated;
     process.env.AUTO_TEST_KEY = "synthetic_test_key_12345678";
-    delete process.env.PI_TYPESAFE_BACKEND;
-    delete process.env.PI_TYPESAFE_MODEL;
-    delete process.env.PI_TYPESAFE_ENABLED;
+    delete process.env.PI_DECISION_BACKEND;
+    delete process.env.PI_DECISION_MODEL;
+    delete process.env.PI_DECISION_ENABLED;
     let scoped = await reloadExtension();
     const run = (args: string) => Reflect.apply(scoped.command.handler, scoped.command, [args, ctx]);
     const restart = async () => {
@@ -389,7 +394,7 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
     await run("mode auto");
     assert.match(notices.at(-1)!, /Mode: auto/);
     assert.match(confirmTexts.at(-1)!, /judge.invalid.*~Case\/X:free/s);
-    const file = join(isolated, "pi-typesafe", "mode.json");
+    const file = join(isolated, "pi-decision", "mode.json");
     assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.ok(!readFileSync(file, "utf8").includes(process.env.AUTO_TEST_KEY));
     await withFetch(async () => Response.json({ model: "~Case/X:free", answers: { yes: {type:"noul",noul:0.8} },
@@ -399,10 +404,13 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
       assert.match(notices.at(-1)!, /Mode: auto/);
       const prompt = scoped.loaded.handlers.get("before_agent_start")?.[0];
       assert.ok(prompt);
-      scoped.runtime.getActiveTools = () => ["typesafe_evaluate"];
+      scoped.runtime.getActiveTools = () => ["decision_evaluate"];
       const guidance = await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]);
       assert.ok(guidance && typeof guidance === "object" && "systemPrompt" in guidance && typeof guidance.systemPrompt === "string");
       assert.match(guidance.systemPrompt, /^Base.*proactively.*continue independently/s);
+      assert.match(guidance.systemPrompt, /decision_evaluate.*noul.*choice.*score/s);
+      assert.match(guidance.systemPrompt, /32 questions.*64 KiB/);
+      assert.doesNotMatch(guidance.systemPrompt, /TypeSafe|Jev|opt-in/);
       scoped.runtime.getActiveTools = () => [];
       assert.equal(await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]), undefined);
       assert.equal(urls.length, 0);
@@ -417,13 +425,13 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
       await run("mode auto");
       assert.equal(JSON.parse(bodies[0]!).model, "~Case/X:free");
-      process.env.PI_TYPESAFE_MODEL = "paid";
+      process.env.PI_DECISION_MODEL = "paid";
       await restart();
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
-      delete process.env.PI_TYPESAFE_MODEL;
+      delete process.env.PI_DECISION_MODEL;
       await run("provider use assist");
       await run("mode auto");
-      await writeFile(join(isolated, "pi-typesafe", "providers.json"),
+      await writeFile(join(isolated, "pi-decision", "providers.json"),
         JSON.stringify({ providers: { assist: { ...provider, host: "https://changed.invalid" } } }));
       await restart();
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
@@ -433,7 +441,12 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
       await restart();
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
       await run("mode off");
-      process.env.PI_TYPESAFE_ENABLED = "1";
+      scoped.runtime.getActiveTools = () => ["decision_evaluate"];
+      const offPrompt = scoped.loaded.handlers.get("before_agent_start")?.[0];
+      assert.ok(offPrompt);
+      assert.deepEqual(await Reflect.apply(offPrompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]),
+        { systemPrompt: "Base\n\nDo not call decision_evaluate. Continue independently." });
+      process.env.PI_DECISION_ENABLED = "1";
       await restart();
       await run("enable");
       await run("test");
@@ -448,7 +461,7 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
     });
   } finally {
     delete process.env.AUTO_TEST_KEY;
-    delete process.env.PI_TYPESAFE_ENABLED;
+    delete process.env.PI_DECISION_ENABLED;
     Object.assign(process.env, saved);
     confirmResult = true;
     editorText = undefined;
@@ -503,7 +516,7 @@ test("operator adds, logs in, tests and enables an unregistered provider in the 
     });
   } finally {
     await run("logout");
-    assert.equal(existsSync(join(isolated, "pi-typesafe", "auth.json")), false);
+    assert.equal(existsSync(join(isolated, "pi-decision", "auth.json")), false);
     if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousDir;
     await rm(isolated, { recursive: true, force: true });
@@ -536,9 +549,9 @@ async function withFetch(
   }
 }
 
-test("PI_TYPESAFE_BACKEND routes the tool to another host and names it in status", async () => {
-  process.env.PI_TYPESAFE_BACKEND = "openrouter";
-  process.env.PI_TYPESAFE_ENABLED = "1";
+test("PI_DECISION_BACKEND routes the tool to another host and names it in status", async () => {
+  process.env.PI_DECISION_BACKEND = "openrouter";
+  process.env.PI_DECISION_ENABLED = "1";
   process.env.OPENROUTER_API_KEY = "or_fake_key_0123456789abcdef";
   try {
     const scoped = await reloadExtension();
@@ -555,15 +568,15 @@ test("PI_TYPESAFE_BACKEND routes the tool to another host and names it in status
     });
   } finally {
     globalThis.fetch = originalFetch;
-    delete process.env.PI_TYPESAFE_BACKEND;
+    delete process.env.PI_DECISION_BACKEND;
     delete process.env.OPENROUTER_API_KEY;
   }
 });
 
 test("the consent dialog, the status line, and the request body name the same model", async () => {
-  process.env.PI_TYPESAFE_BACKEND = "openrouter";
-  process.env.PI_TYPESAFE_MODEL = "jev-1.14";
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_BACKEND = "openrouter";
+  process.env.PI_DECISION_MODEL = "jev-1.14";
+  process.env.PI_DECISION_ENABLED = "1";
   process.env.OPENROUTER_API_KEY = "or_fake_key_0123456789abcdef";
   try {
     const scoped = await reloadExtension();
@@ -584,8 +597,8 @@ test("the consent dialog, the status line, and the request body name the same mo
     });
   } finally {
     globalThis.fetch = originalFetch;
-    delete process.env.PI_TYPESAFE_BACKEND;
-    delete process.env.PI_TYPESAFE_MODEL;
+    delete process.env.PI_DECISION_BACKEND;
+    delete process.env.PI_DECISION_MODEL;
     delete process.env.OPENROUTER_API_KEY;
   }
 });
@@ -596,8 +609,8 @@ const fixedConsent = "Submitted state and questions will be sent to api.typesafe
 test("a model override is named in the consent dialog, and the unset dialog is unchanged", async () => {
   const unset = await reloadExtension();
   await Reflect.apply(unset.command.handler, unset.command, ["enable", ctx]);
-  assert.equal(confirmTexts.at(-1), `Enable TypeSafe for this session? ${fixedConsent}`);
-  process.env.PI_TYPESAFE_MODEL = "jev-1.14";
+  assert.equal(confirmTexts.at(-1), `Enable Decision for this session? ${fixedConsent}`);
+  process.env.PI_DECISION_MODEL = "jev-1.14";
   try {
     const scoped = await reloadExtension();
     await withFetch(async () => Response.json({ model: "jev-1.14", answers: { yes: { type: "noul", noul: 0.9 } }, usage: { input_tokens: 7, output_tokens: 0 } }), async (_requests, bodies) => {
@@ -611,7 +624,7 @@ test("a model override is named in the consent dialog, and the unset dialog is u
     });
   } finally {
     globalThis.fetch = originalFetch;
-    delete process.env.PI_TYPESAFE_MODEL;
+    delete process.env.PI_DECISION_MODEL;
   }
 });
 
@@ -622,28 +635,28 @@ test("status names the model once, with single spaces, and claims none for an in
   assert.ok(line.includes("Model: jev-latest."), line);
   assert.equal(line.split("jev-latest").length - 1, 1, line);
   assert.equal(line.includes("  "), false, line);
-  process.env.PI_TYPESAFE_BACKEND = "open-router";
+  process.env.PI_DECISION_BACKEND = "open-router";
   try {
     const bad = await reloadExtension();
     await Reflect.apply(bad.command.handler, bad.command, ["status", ctx]);
     const badLine = notices.at(-1) ?? "";
-    assert.ok(badLine.includes("PI_TYPESAFE_BACKEND is invalid"), badLine);
+    assert.ok(badLine.includes("PI_DECISION_BACKEND is invalid"), badLine);
     assert.equal(badLine.includes("Model:"), false, badLine);
     assert.equal(badLine.split("jev-latest").length - 1, 0, badLine);
     assert.equal(badLine.includes("  "), false, badLine);
   } finally {
-    delete process.env.PI_TYPESAFE_BACKEND;
+    delete process.env.PI_DECISION_BACKEND;
   }
 });
 
-test("an invalid PI_TYPESAFE_BACKEND fails loudly instead of sending judgments", async () => {
-  process.env.PI_TYPESAFE_BACKEND = "open-router";
-  process.env.PI_TYPESAFE_ENABLED = "1";
+test("an invalid PI_DECISION_BACKEND fails loudly instead of sending judgments", async () => {
+  process.env.PI_DECISION_BACKEND = "open-router";
+  process.env.PI_DECISION_ENABLED = "1";
   try {
     const scoped = await reloadExtension();
     await Reflect.apply(scoped.command.handler, scoped.command, ["status", ctx]);
     const line = notices.at(-1) ?? "";
-    assert.ok(line.includes("PI_TYPESAFE_BACKEND is invalid"), line);
+    assert.ok(line.includes("PI_DECISION_BACKEND is invalid"), line);
     assert.ok(line.includes('Unknown judgment backend "open-router"'), line);
     await withFetch(async () => { throw new Error("an unusable backend name must never reach the API"); }, async requests => {
       await assert.rejects(runScopedTool(scoped.tool), /Unknown judgment backend/);
@@ -651,28 +664,28 @@ test("an invalid PI_TYPESAFE_BACKEND fails loudly instead of sending judgments",
     });
   } finally {
     globalThis.fetch = originalFetch;
-    delete process.env.PI_TYPESAFE_BACKEND;
+    delete process.env.PI_DECISION_BACKEND;
   }
 });
 
 test("an inherited property name is refused, and the extension still loads its tool and command", async () => {
   for (const name of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
-    process.env.PI_TYPESAFE_BACKEND = name;
+    process.env.PI_DECISION_BACKEND = name;
     try {
       const scoped = await reloadExtension();
       await Reflect.apply(scoped.command.handler, scoped.command, ["status", ctx]);
       const line = notices.at(-1) ?? "";
-      assert.ok(line.includes("PI_TYPESAFE_BACKEND is invalid"), `${name}: ${line}`);
+      assert.ok(line.includes("PI_DECISION_BACKEND is invalid"), `${name}: ${line}`);
       assert.ok(line.includes(`Unknown judgment backend "${name}"`), `${name}: ${line}`);
       await assert.rejects(runScopedTool(scoped.tool), /Unknown judgment backend/);
     } finally {
-      delete process.env.PI_TYPESAFE_BACKEND;
+      delete process.env.PI_DECISION_BACKEND;
     }
   }
 });
 
 test("on a named backend the environment variable wins over the store, and logout still removes the stored key", async () => {
-  process.env.PI_TYPESAFE_BACKEND = "openrouter";
+  process.env.PI_DECISION_BACKEND = "openrouter";
   process.env.OPENROUTER_API_KEY = "or_fake_key_0123456789abcdef";
   storeApiKey("sk-or-0123456789abcdef", "openrouter");
   try {
@@ -687,9 +700,9 @@ test("on a named backend the environment variable wins over the store, and logou
       await run("logout");
       assert.ok(notices.at(-1)?.includes("OPENROUTER_API_KEY is still set in the environment"), `logout: ${notices.at(-1)}`);
     });
-    assert.equal(existsSync(join(temporary, "pi-typesafe", "auth.json")), false, "logout removes the stored key the variable shadows");
+    assert.equal(existsSync(join(temporary, "pi-decision", "auth.json")), false, "logout removes the stored key the variable shadows");
   } finally {
-    delete process.env.PI_TYPESAFE_BACKEND;
+    delete process.env.PI_DECISION_BACKEND;
     delete process.env.OPENROUTER_API_KEY;
     clearStoredApiKey();
   }
@@ -699,8 +712,8 @@ test("login and logout act on the session's own backend and leave another backen
   const savedEnvKey = process.env.TYPESAFE_API_KEY;
   delete process.env.TYPESAFE_API_KEY;
   delete process.env.OPENROUTER_API_KEY;
-  process.env.PI_TYPESAFE_BACKEND = "openrouter";
-  const storedPath = join(temporary, "pi-typesafe", "auth.json");
+  process.env.PI_DECISION_BACKEND = "openrouter";
+  const storedPath = join(temporary, "pi-decision", "auth.json");
   const storedKeys = () => (existsSync(storedPath) ? Object.keys(JSON.parse(readFileSync(storedPath, "utf8")).keys).sort() : []);
   try {
     const scoped = await reloadExtension();
@@ -732,12 +745,12 @@ test("login and logout act on the session's own backend and leave another backen
         await run("login");
         assert.deepEqual(storedKeys(), ["openrouter", "typesafe"], "login works again after a logout");
         await run("status");
-        assert.ok(notices.at(-1)?.includes("/typesafe login"), `status reads the stored OpenRouter key: ${notices.at(-1)}`);
+        assert.ok(notices.at(-1)?.includes("/decision login"), `status reads the stored OpenRouter key: ${notices.at(-1)}`);
       },
     );
   } finally {
     if (savedEnvKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = savedEnvKey;
-    delete process.env.PI_TYPESAFE_BACKEND;
+    delete process.env.PI_DECISION_BACKEND;
     delete process.env.OPENROUTER_API_KEY;
     clearStoredApiKey();
   }
@@ -746,9 +759,9 @@ test("login and logout act on the session's own backend and leave another backen
 test("an invalid backend name declines login and logout without touching the stored key", async () => {
   const savedEnvKey = process.env.TYPESAFE_API_KEY;
   delete process.env.TYPESAFE_API_KEY;
-  const storedPath = join(temporary, "pi-typesafe", "auth.json");
+  const storedPath = join(temporary, "pi-decision", "auth.json");
   storeApiKey("ts_live_key_0123456789abcdef");
-  process.env.PI_TYPESAFE_BACKEND = "toString";
+  process.env.PI_DECISION_BACKEND = "toString";
   try {
     const scoped = await reloadExtension();
     // The login prompt is the only path to ctx.ui.custom, so counting its calls proves login did not ask.
@@ -765,7 +778,7 @@ test("an invalid backend name declines login and logout without touching the sto
     assert.ok((notices.at(-1) ?? "").includes("Unknown judgment backend"), notices.at(-1) ?? "");
     assert.ok(existsSync(storedPath), "logout must not delete the stored key when no backend can use it");
   } finally {
-    delete process.env.PI_TYPESAFE_BACKEND;
+    delete process.env.PI_DECISION_BACKEND;
     if (savedEnvKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = savedEnvKey;
     clearStoredApiKey();
   }
@@ -785,10 +798,10 @@ test("an unreported token count is named in the result, not printed as null", as
   });
 });
 
-test("invalid PI_TYPESAFE_BACKEND declines enable, setup, test, and playground without defaulting to api.typesafe.ai", async () => {
+test("invalid PI_DECISION_BACKEND declines enable, setup, test, and playground without defaulting to api.typesafe.ai", async () => {
   const savedEnvKey = process.env.TYPESAFE_API_KEY;
   process.env.TYPESAFE_API_KEY = "offline-test-key";
-  process.env.PI_TYPESAFE_BACKEND = "open-router";
+  process.env.PI_DECISION_BACKEND = "open-router";
   try {
     const scoped = await reloadExtension();
     const run = (args: string) => Reflect.apply(scoped.command.handler, scoped.command, [args, ctx]);
@@ -804,7 +817,7 @@ test("invalid PI_TYPESAFE_BACKEND declines enable, setup, test, and playground w
         for (const action of ["enable", "setup", "test", "playground"] as const) {
           await run(action);
           const message = notices.at(-1) ?? "";
-          assert.ok(message.includes("PI_TYPESAFE_BACKEND"), `${action}: ${message}`);
+          assert.ok(message.includes("PI_DECISION_BACKEND"), `${action}: ${message}`);
           assert.ok(message.includes('Unknown judgment backend "open-router"'), `${action}: ${message}`);
           assert.equal(message.includes("api.typesafe.ai"), false, `${action}: ${message}`);
         }
@@ -818,14 +831,14 @@ test("invalid PI_TYPESAFE_BACKEND declines enable, setup, test, and playground w
       ui.editor = savedEditor;
     }
   } finally {
-    delete process.env.PI_TYPESAFE_BACKEND;
+    delete process.env.PI_DECISION_BACKEND;
     if (savedEnvKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = savedEnvKey;
   }
 });
 
 test("CalloutState resets on recovery (successful evaluate or active login) and calls out a second 401 degradation", async () => {
   const savedEnvKey = process.env.TYPESAFE_API_KEY;
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   process.env.TYPESAFE_API_KEY = "offline-test-key";
   const handlers = extension.handlers.get("session_start") ?? [];
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
@@ -853,7 +866,7 @@ test("CalloutState resets on recovery (successful evaluate or active login) and 
     await assert.rejects(runTool(), /HTTP 401/);
     assert.equal(notices.slice(beforeSuccessRecovery).filter(text => text.includes("was rejected")).length, 2, "second degradation after 200 recovery must call out again");
 
-    // Path 2: recovery via active /typesafe login -> second 401 calls out again.
+    // Path 2: recovery via active /decision login -> second 401 calls out again.
     delete process.env.TYPESAFE_API_KEY;
     customResult = "ts_live_key_0123456789abcdef";
     await runCommand("login");
@@ -876,7 +889,7 @@ test("logging out a non-active backend leaves the active backend auth-state.json
   clearStoredApiKey();
   storeApiKey("ts_live_key_0123456789abcdef", "typesafe");
   storeApiKey("sk-or-0123456789abcdef", "openrouter");
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   const handlers = extension.handlers.get("session_start") ?? [];
   for (const handler of handlers) await Reflect.apply(handler, extension, [{ reason: "startup" }, ctx]);
   try {
@@ -891,7 +904,7 @@ test("logging out a non-active backend leaves the active backend auth-state.json
       assert.equal(readFileSync(authStatePath(), "utf8"), beforeAuthFile);
       assert.equal(authState({ backend: "typesafe" }).verified, true);
       await runCommand("status");
-      assert.ok(notices.at(-1)?.includes("TypeSafe: enabled."), notices.at(-1));
+      assert.ok(notices.at(-1)?.includes("Decision: enabled."), notices.at(-1));
       assert.ok(notices.at(-1)?.includes("1/20 attempts"), notices.at(-1));
     });
   } finally {
@@ -902,7 +915,7 @@ test("logging out a non-active backend leaves the active backend auth-state.json
 });
 
 test("status and setup surface an exhausted session attempt cap", async () => {
-  process.env.PI_TYPESAFE_ENABLED = "1";
+  process.env.PI_DECISION_ENABLED = "1";
   process.env.TYPESAFE_API_KEY = "offline-test-key";
   const scoped = await reloadExtension();
   const runScoped = (args: string) => Reflect.apply(scoped.command.handler, scoped.command, [args, ctx]);
@@ -926,12 +939,13 @@ test("status and setup surface an exhausted session attempt cap", async () => {
 test("SessionRoute, ConsentState, CalloutState, and SessionReadiness transition tables are closed", () => {
   const routeCases: Array<{ env: NodeJS.ProcessEnv; status: "valid" | "invalid"; backend?: string; sentModel?: string; namesModel?: boolean }> = [
     { env: {}, status: "valid", backend: "typesafe", sentModel: "jev-latest", namesModel: false },
-    { env: { PI_TYPESAFE_MODEL: "jev-1.14" }, status: "valid", backend: "typesafe", sentModel: "jev-1.14", namesModel: true },
-    { env: { PI_TYPESAFE_BACKEND: "openrouter" }, status: "valid", backend: "openrouter", sentModel: "typesafe/jev-1.13", namesModel: true },
-    { env: { PI_TYPESAFE_BACKEND: "openrouter", PI_TYPESAFE_MODEL: "jev-latest" }, status: "valid", backend: "openrouter", sentModel: "~typesafe/jev-latest", namesModel: true },
-    { env: { PI_TYPESAFE_BACKEND: "warden-s1" }, status: "valid", backend: "warden-s1", sentModel: "warden-s1-752m", namesModel: true },
-    { env: { PI_TYPESAFE_BACKEND: "open-router" }, status: "invalid" },
-    { env: { PI_TYPESAFE_BACKEND: "toString" }, status: "invalid" },
+    { env: { PI_TYPESAFE_BACKEND: "openrouter", PI_TYPESAFE_MODEL: "legacy" }, status: "valid", backend: "typesafe", sentModel: "jev-latest", namesModel: false },
+    { env: { PI_DECISION_MODEL: "jev-1.14" }, status: "valid", backend: "typesafe", sentModel: "jev-1.14", namesModel: true },
+    { env: { PI_DECISION_BACKEND: "openrouter" }, status: "valid", backend: "openrouter", sentModel: "typesafe/jev-1.13", namesModel: true },
+    { env: { PI_DECISION_BACKEND: "openrouter", PI_DECISION_MODEL: "jev-latest" }, status: "valid", backend: "openrouter", sentModel: "~typesafe/jev-latest", namesModel: true },
+    { env: { PI_DECISION_BACKEND: "warden-s1" }, status: "valid", backend: "warden-s1", sentModel: "warden-s1-752m", namesModel: true },
+    { env: { PI_DECISION_BACKEND: "open-router" }, status: "invalid" },
+    { env: { PI_DECISION_BACKEND: "toString" }, status: "invalid" },
   ];
   for (const row of routeCases) {
     const route = resolveSessionRoute(row.env);
@@ -947,7 +961,7 @@ test("SessionRoute, ConsentState, CalloutState, and SessionReadiness transition 
   }
 
   assert.deepEqual(initialConsent({}), { status: "disabled" });
-  assert.deepEqual(initialConsent({ PI_TYPESAFE_ENABLED: "1" }), { status: "enabled", source: "environment" });
+  assert.deepEqual(initialConsent({ PI_DECISION_ENABLED: "1" }), { status: "enabled", source: "environment" });
   const consentStates: ConsentState[] = [
     { status: "disabled" },
     { status: "enabled", source: "environment" },
@@ -983,7 +997,7 @@ test("SessionRoute, ConsentState, CalloutState, and SessionReadiness transition 
   }
 
   const validRoute = resolveSessionRoute({});
-  const invalidRoute = resolveSessionRoute({ PI_TYPESAFE_BACKEND: "open-router" });
+  const invalidRoute = resolveSessionRoute({ PI_DECISION_BACKEND: "open-router" });
   const okAuth: AuthState = { backend: "typesafe", status: "verified", kind: "environment", source: "environment", path: "/fake/auth.json", keyName: "TYPESAFE_API_KEY", verified: true, usable: true };
   const missingAuth: AuthState = { backend: "typesafe", status: "missing", kind: "missing", path: "/fake/auth.json", keyName: "no key", verified: false, usable: false };
   const rejectedAuth: AuthState = {

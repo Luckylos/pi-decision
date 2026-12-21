@@ -36,7 +36,7 @@ const storedKey = "st_fake_key_0123456789abcdef";
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const savedEnv = new Map<string, string | undefined>(["TYPESAFE_API_KEY", "COMMANDCODE_API_KEY", "GATEWAY_JEV_KEY"].map(name => [name, process.env[name]]));
 before(() => {
-  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-typesafe-backends-"));
+  process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-decision-backends-"));
 });
 beforeEach(() => {
   for (const name of ["TYPESAFE_API_KEY", "COMMANDCODE_API_KEY", "GATEWAY_JEV_KEY"]) delete process.env[name];
@@ -268,7 +268,7 @@ test("an endpoint never reads TYPESAFE_API_KEY or the login store", () => {
   assert.throws(() => createTypeSafe({ backend: { label: "Gateway", host: "https://gw.example.com", keyEnv: "GATEWAY_JEV_KEY", defaultModel: "jev-latest" }, fetch }), (error: unknown) => {
     assert.ok(error instanceof TypeSafeIntegrationError);
     assert.equal(error.code, "configuration");
-    assert.equal(error.message, "No API key. Run /typesafe login in Pi, or set GATEWAY_JEV_KEY in the environment.");
+    assert.equal(error.message, "No API key. Run /decision login in Pi, or set GATEWAY_JEV_KEY in the environment.");
     return true;
   });
   assert.equal(fetchCalls, 0);
@@ -284,7 +284,7 @@ test("commandcode with no COMMANDCODE_API_KEY is missing and unusable", () => {
   assert.throws(() => createTypeSafe({ backend: "commandcode", fetch }), (error: unknown) => {
     assert.ok(error instanceof TypeSafeIntegrationError);
     assert.equal(error.code, "configuration");
-    assert.equal(error.message, "No API key. Run /typesafe login commandcode in Pi, or set COMMANDCODE_API_KEY in the environment.");
+    assert.equal(error.message, "No API key. Run /decision login commandcode in Pi, or set COMMANDCODE_API_KEY in the environment.");
     return true;
   });
   assert.equal(fetchCalls, 0);
@@ -408,7 +408,7 @@ test("resolveBackend resolves registry names to the registry entries", () => {
   assert.deepEqual(resolveBackend("openrouter").defaultModel, "typesafe/jev-1.13");
 });
 
-test("backendFromEnvironment reads PI_TYPESAFE_BACKEND and default only when unset", () => {
+test("backendFromEnvironment reads PI_DECISION_BACKEND and default only when unset", () => {
   assert.equal(backendFromEnvironment({}), "typesafe");
   assert.equal(backendFromEnvironment({ [BACKEND_ENV]: "" }), "typesafe");
   assert.equal(backendFromEnvironment({ [BACKEND_ENV]: "   " }), "typesafe");
@@ -439,7 +439,7 @@ test("an inherited property name is not a backend", () => {
   }
 });
 
-test("modelFromEnvironment reads PI_TYPESAFE_MODEL and leaves the backend default alone when unset", () => {
+test("modelFromEnvironment reads PI_DECISION_MODEL and leaves the backend default alone when unset", () => {
   assert.equal(modelFromEnvironment({}), undefined);
   assert.equal(modelFromEnvironment({ [MODEL_ENV]: "" }), undefined);
   assert.equal(modelFromEnvironment({ [MODEL_ENV]: "  " }), undefined);

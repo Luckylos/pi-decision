@@ -67,7 +67,7 @@ export const evaluationSchema = Type.Object({
     maxProperties: DEFAULT_MAX_QUESTIONS,
     description: "Questions keyed by a short id, as an object map, not an array: { \"urgent\": { type: \"noul\", instructions: ... } }.",
   }),
-  model: Type.Optional(Type.String({ minLength: 1, maxLength: 100, description: "Jev model id, e.g. jev-latest. Omit for the default." })),
+  model: Type.Optional(Type.String({ minLength: 1, maxLength: 100, description: "Decision model ID. Omit to use the configured model." })),
 }, { additionalProperties: false });
 
 const usage = `Expected { state, questions: { <id>: { type: "choice", instructions, criteria: { label: description|null } } | { type: "score", instructions, criteria: [level0, level1, ...] } | { type: "noul", instructions } } }; 1–${DEFAULT_MAX_QUESTIONS} questions, Choice 1–64 options, Score 2–32 levels.`;

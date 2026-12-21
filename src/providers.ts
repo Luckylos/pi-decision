@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { DECISIONS_BACKENDS, resolveBackend } from "./backends.js";
 import type { BackendEndpoint, BackendSpec, TypeSafeBackend } from "./backends.js";
-import { piTypesafeDir } from "./credentials.js";
+import { piDecisionDir } from "./credentials.js";
 import { TypeSafeIntegrationError } from "./errors.js";
 import { writeFileAtomicSync } from "./atomic.js";
 
@@ -11,7 +11,7 @@ function invalid(reason: string): never {
 }
 
 function file() {
-  const dir = piTypesafeDir();
+  const dir = piDecisionDir();
   if (!isAbsolute(dir)) invalid("Use an absolute Pi agent directory.");
   return join(dir, "providers.json");
 }
@@ -69,7 +69,7 @@ export function providerNames(): string[] {
 export function providerBackend(name: string): BackendSpec {
   if (Object.hasOwn(DECISIONS_BACKENDS, name)) return name as TypeSafeBackend;
   const endpoint = validate(readConfig()).get(name);
-  if (!endpoint) throw new TypeSafeIntegrationError("configuration", `Unknown judgment backend "${name}". Valid backends: ${Object.keys(DECISIONS_BACKENDS).join(", ")}. See /typesafe providers.`);
+  if (!endpoint) throw new TypeSafeIntegrationError("configuration", `Unknown judgment backend "${name}". Valid backends: ${Object.keys(DECISIONS_BACKENDS).join(", ")}. See /decision providers.`);
   return endpoint;
 }
 

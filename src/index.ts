@@ -12,7 +12,7 @@ export type { BatchEvaluation, BatchOptions, FanOutOptions, Settled, SettledStat
 export { authState, authStatePath, clearAuthState, describeAuth, recordAuthFailure, recordAuthVerified, transitionAuthRecord } from "./auth.js";
 export type { AuthEvent, AuthFailure, AuthRecord, AuthReport, AuthState, AuthStatus, AuthWriteOptions } from "./auth.js";
 export {
-  clearStoredApiKey, credentialsPath, keySituation, keySourceLabel, normalizeApiKey, piTypesafeDir, resolveApiKey, storeApiKey,
+  clearStoredApiKey, credentialsPath, keySituation, keySourceLabel, normalizeApiKey, piDecisionDir, resolveApiKey, storeApiKey,
 } from "./credentials.js";
 export type { KeySituation, KeySource } from "./credentials.js";
 export {

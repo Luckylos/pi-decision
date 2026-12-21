@@ -114,7 +114,7 @@ function consentFor(backend: BackendSpec, model: string | undefined): RouteConse
   };
 }
 
-/** Parse route once at load so an invalid PI_TYPESAFE_BACKEND carries no backend id and cannot fall back to api.typesafe.ai. */
+/** Parse route once at load so an invalid PI_DECISION_BACKEND carries no backend id and cannot fall back to api.typesafe.ai. */
 export function resolveSessionRoute(env: NodeJS.ProcessEnv = process.env): SessionRoute {
   try {
     const backend = providerBackend(env[BACKEND_ENV]?.trim() || DEFAULT_BACKEND);
@@ -122,7 +122,7 @@ export function resolveSessionRoute(env: NodeJS.ProcessEnv = process.env): Sessi
     const config = resolveBackend(backend);
     const sentModel = typeof backend === "string" ? sentModelId(backend, model) : model ?? config.defaultModel;
     if (!sentModel || sentModel.length > 100 || /[\x00-\x1f\x7f]/.test(sentModel)) {
-      throw new TypeSafeIntegrationError("configuration", "Specify a valid model ID with /typesafe provider use <alias> <model>.");
+      throw new TypeSafeIntegrationError("configuration", "Specify a valid model ID with /decision provider use <alias> <model>.");
     }
     return {
       status: "valid",
@@ -138,7 +138,7 @@ export function resolveSessionRoute(env: NodeJS.ProcessEnv = process.env): Sessi
 }
 
 export function initialConsent(env: NodeJS.ProcessEnv = process.env): ConsentState {
-  return env.PI_TYPESAFE_ENABLED === "1"
+  return env.PI_DECISION_ENABLED === "1"
     ? { status: "enabled", source: "environment" }
     : { status: "disabled" };
 }
@@ -254,7 +254,7 @@ const sample = {
 const formatNumber = (count: number | null): string => (count === null ? "not reported" : String(count));
 
 function format(result: Evaluation<Questions>, expanded = false): string {
-  const lines = [`TypeSafe · ${JSON.stringify(result.model)} · ${result.elapsedMs} ms`];
+  const lines = [`Decision · ${JSON.stringify(result.model)} · ${result.elapsedMs} ms`];
   for (const [id, answer] of Object.entries(result.answers)) {
     const label = JSON.stringify(id);
     if (answer.type === "noul") lines.push(`${label}: P(yes) = ${answer.noul.toFixed(3)}`);
@@ -313,7 +313,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
   const notifyInfo = (ctx: ExtensionContext | undefined, text: string) => {
     try {
       if (ctx?.hasUI) ctx.ui.notify(text, "info");
-      else pi.sendMessage({ customType: "typesafe-status", content: text, display: true });
+      else pi.sendMessage({ customType: "decision-status", content: text, display: true });
     } catch {
       // Reporting must never replace the primary result or failure.
     }
@@ -324,7 +324,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
     if (!next.emit) return;
     try {
       if (ctx?.hasUI) ctx.ui.notify(text, "warning");
-      else pi.sendMessage({ customType: "typesafe-status", content: text, display: true });
+      else pi.sendMessage({ customType: "decision-status", content: text, display: true });
     } catch {
       // Reporting must never replace the failure it describes, and a headless run may have no message channel.
     }
@@ -341,57 +341,58 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
     // unverified-but-present key stays quiet, because the first request is what proves it.
     const readiness = deriveSessionReadiness({ route, consent });
     if (mode.mode === "blocked" || (mode.mode === "auto" && consent.status === "disabled")) {
-      callOut(ctx, "start:mode", "TypeSafe authorization could not be restored. Check /typesafe status and confirm the target with /typesafe mode auto or reset with /typesafe mode manual.");
+      callOut(ctx, "start:mode", "Decision authorization could not be restored. Check /decision status and confirm the target with /decision mode auto or reset with /decision mode manual.");
     } else if (readiness.status === "invalid_backend") {
       callOut(ctx, "start:backend", `${readiness.error} Judgments will fail until ${BACKEND_ENV} names a valid backend or is unset.`);
     } else if (readiness.status === "blocked_auth") {
       const hint = !readiness.route.config.local && readiness.auth.kind === "missing"
         ? hintController.consume({ kind: "missing_cloud_key", backend: readiness.route.backend })
         : undefined;
-      callOut(ctx, `start:${readiness.authReport.level}`, withOptionalLines(`TypeSafe is enabled but judgments will fail. ${readiness.authReport.text}`, hint));
+      callOut(ctx, `start:${readiness.authReport.level}`, withOptionalLines(`Decision is enabled but judgments will fail. ${readiness.authReport.text}`, hint));
     }
   });
 
   // Pi may cache the tool description before the operator selects a route.
   pi.on("before_agent_start", (event) => {
     checkAuthorization();
-    if (mode.mode === "manual" || !pi.getActiveTools().includes("typesafe_evaluate")) return;
-    const ready = consent.status === "enabled" && mode.mode === "auto" &&
+    if (mode.mode === "manual" || !pi.getActiveTools().includes("decision_evaluate")) return;
+    const ready = mode.mode === "auto" && consent.status === "enabled" &&
+      priorAttempts + (client?.getUsage().requestsStarted ?? 0) < DEFAULT_MAX_REQUESTS &&
       deriveSessionReadiness({ route, consent, spend: client?.getSpend() }).status === "ready";
-    const guidance = ready
-      ? "typesafe_evaluate is authorized for this task. Use it proactively when classification, risk assessment, choosing between options or rubric scoring materially helps. Skip routine conversation, simple work and exact checks. Batch related questions. Send only minimal permitted data, never secrets. Omit model. If unavailable, continue independently and disclose missing evidence. Judgments never authorize actions."
-      : "Do not call typesafe_evaluate. Continue independently.";
+    let guidance = "Do not call decision_evaluate. Continue independently.";
+    if (ready && route.status === "valid") {
+      const { limits, local, protocol } = route.config;
+      const kib = (local ? LOCAL_MAX_INPUT_BYTES : DEFAULT_MAX_INPUT_BYTES) / 1024;
+      const levels = protocol === "vercel-decisions" ? Math.min(10, limits.maxScoreLevels) : limits.maxScoreLevels;
+      guidance = [
+        "decision_evaluate is authorized. Delegate proactively before lengthy analysis when a bounded judgment would help.",
+        "Use noul for yes/no conditions, choice for classification or selection, score for ordered rubrics such as risk or relevance.",
+        `Limits: ${limits.maxQuestions} questions, ${kib} KiB JSON, ${limits.minChoiceOptions}–${limits.maxChoiceOptions} choices, 2–${levels} score levels.`,
+        "Batch independent judgments with explicit criteria and minimal permitted evidence. Never send secrets. Omit model.",
+        "Skip simple tasks and deterministic checks. Verify facts yourself. Judgments never authorize actions.",
+        "If unavailable, continue independently and disclose missing evidence.",
+      ].join(" ");
+    }
     return { systemPrompt: event.systemPrompt + "\n\n" + guidance };
   });
 
-  pi.registerEntryRenderer<Evaluation<Questions>>("typesafe-result", (entry, { expanded }) => new Text(entry.data ? format(entry.data, expanded) : "TypeSafe · no result", 0, 0));
-
+  pi.registerEntryRenderer<Evaluation<Questions>>("decision-result", (entry, { expanded }) => new Text(entry.data ? format(entry.data, expanded) : "Decision · no result", 0, 0));
 
 
   pi.registerTool({
-    name: "typesafe_evaluate",
-    label: "TypeSafe",
-    get description() {
-      const toolMaxInputBytes = route.status === "valid" && route.config.local ? LOCAL_MAX_INPUT_BYTES : DEFAULT_MAX_INPUT_BYTES;
-      return route.status === "valid"
-      ? `Evaluate supplied state with independent Choice, Score, and Noul questions in one ${route.config.label} request. Each question judges the whole state, so when several items are involved, put each item in a named state field (e.g. \`reports.r1\`) and ask one question per item per dimension (e.g. \`r1_owner\`, \`r2_owner\`), naming the field in the instructions; never aggregate several items into one question. ${route.consent.text} Requires operator opt-in via /typesafe enable or /typesafe mode auto${route.config.protocol ? "" : " or PI_TYPESAFE_ENABLED=1"}. Limit: 32 questions, ${toolMaxInputBytes / 1024} KiB JSON, ${DEFAULT_MAX_REQUESTS} attempts per session; no retries.`
-      : `Evaluate supplied state with TypeSafe. Unavailable: ${route.error} Fix or unset ${BACKEND_ENV} before calling this tool.`;
-    },
-    get promptSnippet() {
-      return route.status === "valid"
-      ? (route.config.local
-        ? `Ask batched structured questions with ${route.config.label} (local 127.0.0.1 daemon; operator opt-in required)`
-        : `Ask batched structured questions with ${route.config.label} (external service; operator opt-in required)`)
-      : `TypeSafe unavailable: invalid ${BACKEND_ENV} configuration`;
-    },
+    name: "decision_evaluate",
+    label: "Decision",
+    exposure: "model-only",
+    description: "Evaluate structured questions with the configured decision model. For multiple items, give each a named state field and ask a separate question for each judgment. Omit model to use the selected route.",
+    promptSnippet: "Classify, compare, or score items with the configured decision model",
     promptGuidelines: [
       // The payload shape is what models get wrong on the first call; the same sample the playground edits is the cheapest way to show it.
       // Every session pays for this line on every tool listing, so the sample stays short.
       `Request shape, all three question kinds in one call: ${JSON.stringify(sample)}`,
-      "Use typesafe_evaluate only for requested semantic judgments or when authorized for proactive use, not calculations or exact lookups; send only the relevant permitted data.",
-      "Batch independent typesafe_evaluate questions over the same state; use code or explicit permission rules for actions, never confidence as authorization.",
-      "When typesafe_evaluate judges several items, give each item a named state field and ask one question per item per dimension, naming the field in the instructions; one question over many items returns an unusable blend.",
-      "Report typesafe_evaluate answers as the model's judgments with their probabilities; do not replace them with your own guesses, and say when an answer is uncertain.",
+      "Use decision_evaluate only for requested semantic judgments or when authorized for proactive use, not calculations or exact lookups; send only the relevant permitted data.",
+      "Batch independent decision_evaluate questions over the same state; use code or explicit permission rules for actions, never confidence as authorization.",
+      "When decision_evaluate judges several items, give each item a named state field and ask one question per item per dimension, naming the field in the instructions; one question over many items returns an unusable blend.",
+      "Report decision_evaluate answers as the model's judgments with their probabilities; do not replace them with your own guesses, and say when an answer is uncertain.",
     ],
     parameters: evaluationSchema,
     // Pi validates against `parameters` after this hook; the cast only names the schema's type.
@@ -400,7 +401,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
       checkAuthorization();
       const readiness = deriveSessionReadiness({ route, consent, spend: client?.getSpend() });
       if (readiness.status === "invalid_backend") throw new TypeSafeIntegrationError("configuration", readiness.error);
-      if (readiness.status === "disabled") throw new TypeSafeIntegrationError("configuration", "TypeSafe is disabled. Ask the operator to run /typesafe enable; do not enable it by editing configuration or environment files.");
+      if (readiness.status === "disabled") throw new TypeSafeIntegrationError("configuration", "Decision is disabled. Ask the operator to run /decision enable; do not enable it by editing configuration or environment files.");
       const validRoute = readiness.route;
       const maxInputBytes = validRoute.config.local ? LOCAL_MAX_INPUT_BYTES : DEFAULT_MAX_INPUT_BYTES;
       try {
@@ -434,10 +435,10 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
     },
     renderCall(args) {
       const target = route.status === "valid" && route.config.local ? "local 127.0.0.1" : "external request";
-      return new Text(`TypeSafe · ${Object.keys(args.questions ?? {}).length} questions · ${target}`, 0, 0);
+      return new Text(`Decision · ${Object.keys(args.questions ?? {}).length} questions · ${target}`, 0, 0);
     },
     renderResult(result, { expanded, isPartial }) {
-      if (isPartial) return new Text("TypeSafe · waiting for response", 0, 0);
+      if (isPartial) return new Text("Decision · waiting for response", 0, 0);
       if (!result.details?.answers) return new Text(result.content.filter(part => part.type === "text").map(part => part.text).join("\n"), 0, 0);
       return new Text(format(result.details, expanded), 0, 0);
     },
@@ -449,8 +450,8 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
     try { return providerNames(); } catch { return []; } // /providers reports invalid configuration.
   };
   const modelSubcommands = ["status", "download"] as const;
-  pi.registerCommand("typesafe", {
-    description: "TypeSafe login, consent, local Warden-S1 model, usage, sample test, and JSON playground",
+  pi.registerCommand("decision", {
+    description: "Decision login, consent, local Warden-S1 model, usage, sample test, and JSON playground",
     getArgumentCompletions(prefix) {
       const [verb, ...rest] = prefix.split(/\s+/);
       if (rest.length && verb === "mode") {
@@ -480,7 +481,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
       const backendChoices = cloudBackends.join(", ");
       const report = (text: string, level: "info" | "warning" | "error" = "info") => {
         if (ctx.hasUI) ctx.ui.notify(text, level);
-        else pi.sendMessage({ customType: "typesafe-status", content: text, display: true });
+        else pi.sendMessage({ customType: "decision-status", content: text, display: true });
       };
       function changeMode(next: Parameters<typeof saveMode>[0]) {
         try {
@@ -490,18 +491,18 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           return true;
         } catch {
           consent = { status: "disabled" };
-          report("Tool calls stopped for this session. Cannot save TypeSafe mode. Check directory permissions before restarting, as previous consent may still be saved.", "error");
+          report("Tool calls stopped for this session. Cannot save Decision mode. Check directory permissions before restarting, as previous consent may still be saved.", "error");
           return false;
         }
       }
       const selectModel = action === "model" && backendArg && !["status", "download"].includes(backendArg);
       const authorize = action === "mode" && backendArg === "auto" && rest.length === 1;
       if (action === "mode") {
-        if (!backendArg) { report(`Mode: ${mode.mode}. Usage: /typesafe mode manual | auto | off`); return; }
+        if (!backendArg) { report(`Mode: ${mode.mode}. Usage: /decision mode manual | auto | off`); return; }
         if (!ctx.hasUI) { report("Changing mode requires interactive Pi.", "warning"); return; }
         if (!authorize) {
           if (rest.length !== 1 || (backendArg !== "manual" && backendArg !== "off")) {
-            report("Usage: /typesafe mode manual | auto | off", "warning");
+            report("Usage: /decision mode manual | auto | off", "warning");
           } else if (changeMode({ mode: backendArg })) {
             report(`Mode: ${backendArg}. Saved automatic consent cleared. Future agent calls disabled.`);
           }
@@ -510,17 +511,17 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
       }
       if ((mode.mode === "off" || mode.mode === "blocked") && !authorize &&
         !["mode", "disable", "status", "help", "logout", "providers", "provider"].includes(action) && !selectModel) {
-        report("TypeSafe is disabled. Use /typesafe mode manual or /typesafe mode auto.", "warning");
+        report("Decision is disabled. Use /decision mode manual or /decision mode auto.", "warning");
         return;
       }
       if (action === "disable") {
         consent = transitionConsent(consent, { type: "disable" });
         if (mode.mode === "auto" && !changeMode({ mode: "manual" })) return;
-        report("TypeSafe disabled for future agent calls. In-flight requests are not cancelled.");
+        report("Decision disabled for future agent calls. In-flight requests are not cancelled.");
         return;
       }
       if (action === "help" || !actions.includes(action)) {
-        const usageLine = `Usage: /typesafe mode [manual | auto | off] | login | logout | setup | status | enable | disable | test | playground | model [status | download | <id>] | providers | provider add [alias] | provider use <name> [model] | models | help. login and logout take a cloud backend name: ${backendChoices}. Set ${BACKEND_ENV}=warden-s1 for local offline evaluations.`;
+        const usageLine = `Usage: /decision mode [manual | auto | off] | login | logout | setup | status | enable | disable | test | playground | model [status | download | <id>] | providers | provider add [alias] | provider use <name> [model] | models | help. login and logout take a cloud backend name: ${backendChoices}. Set ${BACKEND_ENV}=warden-s1 for local offline evaluations.`;
         report(withOptionalLines(usageLine, WARDEN_S1_CREDIT), action === "help" ? "info" : "warning");
         return;
       }
@@ -553,12 +554,12 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
             }, null, 2));
             if (json === undefined) return;
             addProvider(alias, json);
-            report(`Saved ${alias}. Select with /typesafe provider use ${alias} [model].`);
+            report(`Saved ${alias}. Select with /decision provider use ${alias} [model].`);
             return;
           }
           const alias = selectModel && route.status === "valid" ? route.config.name ?? route.config.label
             : backendArg === "use" ? rest[1] : undefined;
-          if (!alias) { report("Usage: /typesafe provider use <alias> [model]", "warning"); return; }
+          if (!alias) { report("Usage: /decision provider use <alias> [model]", "warning"); return; }
           const selected = selectModel ? (backendArg === "use" && rest[1] ? rest[1] : backendArg) : rest[2];
           const next = resolveSessionRoute({ [BACKEND_ENV]: alias, [MODEL_ENV]: selected });
           if (next.status === "invalid") { report(next.error, "warning"); return; }
@@ -566,7 +567,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           resetClient();
           route = next;
           consent = { status: "disabled" };
-          report(`${backendLine(next)} Model: ${next.sentModel}. Run /typesafe enable to allow tool calls.`);
+          report(`${backendLine(next)} Model: ${next.sentModel}. Run /decision enable to allow tool calls.`);
         } catch (error) { report(safeError(error).message, "error"); }
         return;
       }
@@ -579,8 +580,8 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
             : modelStatus.installed
               ? `installed and verified (${mib(modelStatus.downloadedBytes)} MiB on disk, ${modelStatus.manifest?.files.length ?? 0} SHA-256 verified files)`
               : modelStatus.incomplete
-                ? `incomplete (${mib(modelStatus.downloadedBytes)} of ${mib(modelStatus.totalBytes)} MiB; /typesafe model download resumes it)`
-                : `not downloaded (${modelStatus.expectedMib} MiB; run /typesafe model download)`;
+                ? `incomplete (${mib(modelStatus.downloadedBytes)} of ${mib(modelStatus.totalBytes)} MiB; /decision model download resumes it)`
+                : `not downloaded (${modelStatus.expectedMib} MiB; run /decision model download)`;
           const backendText = route.status === "valid" && route.backend === "warden-s1"
             ? `active (${BACKEND_ENV}=warden-s1; 127.0.0.1 loopback, no API key, $0).`
             : `not active (set ${BACKEND_ENV}=warden-s1 and reload Pi to route judgments locally).`;
@@ -617,7 +618,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           const run = downloadWardenS1(undefined, {
             onProgress: (progress) => {
               tracker.line = formatDownloadProgress(progress);
-              if (ctx.hasUI) ctx.ui.setStatus?.("typesafe-model", tracker.line);
+              if (ctx.hasUI) ctx.ui.setStatus?.("decision-model", tracker.line);
             },
           }).then(
             (result) => {
@@ -630,11 +631,11 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
               ), "info");
             },
             (error: unknown) => {
-              report(`Warden-S1 download failed: ${error instanceof Error ? error.message : String(error)}. Run /typesafe model download to resume.`, "warning");
+              report(`Warden-S1 download failed: ${error instanceof Error ? error.message : String(error)}. Run /decision model download to resume.`, "warning");
             },
           ).finally(() => {
             if (activeDownload === tracker) activeDownload = undefined;
-            if (ctx.hasUI) ctx.ui.setStatus?.("typesafe-model", undefined);
+            if (ctx.hasUI) ctx.ui.setStatus?.("decision-model", undefined);
           });
           if (ctx.hasUI) {
             report(`Downloading Warden-S1 (${current.runtime}, ~${current.expectedMib} MiB) into ${current.modelDir}...`, "info");
@@ -644,7 +645,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           }
           return;
         }
-        report(withOptionalLines("Usage: /typesafe model status | download.", WARDEN_S1_CREDIT), "warning");
+        report(withOptionalLines("Usage: /decision model status | download.", WARDEN_S1_CREDIT), "warning");
         return;
       }
       if (action === "status") {
@@ -658,10 +659,10 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           : "";
         if (readiness.status === "invalid_backend") {
           const summary = [
-            `TypeSafe: ${consent.status}. Mode: ${mode.mode}.`,
+            `Decision: ${consent.status}. Mode: ${mode.mode}.`,
             `Backend: ${BACKEND_ENV} is invalid — ${readiness.error} Judgments will fail.`,
             session,
-            "Session limits reset on session start/reload; daily counters persist and caps come from client options or PI_TYPESAFE_MAX_* environment variables.",
+            "Session limits reset on session start/reload; daily counters persist and caps come from client options or PI_DECISION_MAX_* environment variables.",
           ].join(" ");
           report(withOptionalLines(summary, WARDEN_S1_CREDIT), "warning");
           return;
@@ -672,7 +673,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           ? hintController.consume({ kind: "missing_cloud_key", backend: readiness.route.backend })
           : undefined;
         const summary = [
-          `TypeSafe: ${consent.status}. Mode: ${mode.mode}.`,
+          `Decision: ${consent.status}. Mode: ${mode.mode}.`,
           backendLine(readiness.route),
           readiness.authReport.text,
           session,
@@ -680,7 +681,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           budget?.message ?? "",
           version,
           readiness.route.backend === DEFAULT_BACKEND ? "" : `Set ${MODEL_ENV} to send another model.`,
-          "Session limits reset on session start/reload; daily counters persist and caps come from client options or PI_TYPESAFE_MAX_* environment variables.",
+          "Session limits reset on session start/reload; daily counters persist and caps come from client options or PI_DECISION_MAX_* environment variables.",
           readiness.route.consent.text,
         ].filter((part) => part !== "").join(" ");
         report(withOptionalLines(summary, hint, WARDEN_S1_CREDIT), readiness.status === "blocked_auth" || readiness.status === "blocked_budget" ? "warning" : "info");
@@ -689,9 +690,9 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
       // Invalid route carries no backend id: decline every command that would touch keys, consent, or the API.
       if (route.status === "invalid") {
         if (action === "login" || action === "logout") {
-          report(`${route.error} No key change fixes that, so /typesafe ${action} does nothing: fix or unset ${BACKEND_ENV} first.`, "warning");
+          report(`${route.error} No key change fixes that, so /decision ${action} does nothing: fix or unset ${BACKEND_ENV} first.`, "warning");
         } else {
-          report(`${route.error} /typesafe ${action} cannot run until ${BACKEND_ENV} names a valid backend or is unset.`, "warning");
+          report(`${route.error} /decision ${action} cannot run until ${BACKEND_ENV} names a valid backend or is unset.`, "warning");
         }
         return;
       }
@@ -722,29 +723,29 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           return;
         }
         if (action === "login" && config.local) {
-          report(`${config.label} runs locally on 127.0.0.1 and does not use an API key. Run /typesafe model download to install local weights or /typesafe model status to check it.`);
+          report(`${config.label} runs locally on 127.0.0.1 and does not use an API key. Run /decision model download to install local weights or /decision model status to check it.`);
           return;
         }
         if (!ctx.hasUI) {
           if (config.local) {
-            report(`This command needs interactive Pi. For headless local tool use, download weights via /typesafe model download and set PI_TYPESAFE_ENABLED=1 and ${BACKEND_ENV}=warden-s1 before launching Pi.`, "warning");
+            report(`This command needs interactive Pi. For headless local tool use, download weights via /decision model download and set PI_DECISION_ENABLED=1 and ${BACKEND_ENV}=warden-s1 before launching Pi.`, "warning");
             return;
           }
           const hint = !route.config.local && authState({ backend: route.backend }).kind === "missing"
             ? hintController.consume({ kind: "missing_cloud_key", backend: route.backend })
             : undefined;
-          report(withOptionalLines(`This command needs interactive Pi. For headless tool use, explicitly set PI_TYPESAFE_ENABLED=1 and ${config.keyEnv} before launching Pi.`, hint), "warning");
+          report(withOptionalLines(`This command needs interactive Pi. For headless tool use, explicitly set PI_DECISION_ENABLED=1 and ${config.keyEnv} before launching Pi.`, hint), "warning");
           return;
         }
         const readiness = deriveSessionReadiness({ route, consent, spend: client?.getSpend() });
         if (readiness.status === "invalid_backend") {
-          report(`${readiness.error} /typesafe ${action} cannot run until ${BACKEND_ENV} names a valid backend or is unset.`, "warning");
+          report(`${readiness.error} /decision ${action} cannot run until ${BACKEND_ENV} names a valid backend or is unset.`, "warning");
           return;
         }
         if (action === "login" || (action === "setup" && !route.config.local && readiness.auth.kind === "missing")) {
           // The one rule for every backend: the stored key is used unless the backend's variable is set, and then it wins.
           if (process.env[config.keyEnv]?.trim()) {
-            report(`${config.keyEnv} is set in the environment and takes precedence over a stored key. Unset it before using /typesafe login.`, "warning");
+            report(`${config.keyEnv} is set in the environment and takes precedence over a stored key. Unset it before using /decision login.`, "warning");
             return;
           }
           const loginModel = isActive ? route.sentModel : config.defaultModel;
@@ -767,7 +768,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           }
           const proof = login.models === undefined ? "verified with one request" : `verified (${login.models} model${login.models === 1 ? "" : "s"} available)`;
           const nextStep = isActive
-            ? (consent.status === "enabled" ? "" : " Run /typesafe enable to allow agent tool calls.")
+            ? (consent.status === "enabled" ? "" : " Run /decision enable to allow agent tool calls.")
             : ` ${BACKEND_ENV} is ${activeName}; set it to ${config.name ?? config.label} to send judgments there.`;
           report(`${config.label} key ${proof} and saved to ${login.path} with owner-only permissions.${nextStep}`);
           return;
@@ -776,41 +777,41 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
           const budget = readiness.status === "ready" ? undefined : readiness.budget;
           if (route.config.local) {
             if (!readiness.auth.usable) {
-              report("Warden-S1 local weights are not installed. Run /typesafe model download first, then /typesafe enable.", "warning");
+              report("Warden-S1 local weights are not installed. Run /decision model download first, then /decision enable.", "warning");
               return;
             }
-            report(`Warden-S1 local model is ready (no API key, $0). Run /typesafe test for one sample request or /typesafe enable to allow agent tool calls.${budget ? ` ${budget.message}` : ""}`, budget ? "warning" : "info");
+            report(`Warden-S1 local model is ready (no API key, $0). Run /decision test for one sample request or /decision enable to allow agent tool calls.${budget ? ` ${budget.message}` : ""}`, budget ? "warning" : "info");
             return;
           }
           const current = readiness.auth.kind === "environment" || readiness.auth.kind === "stored" ? `configured via ${readiness.auth.keyName}`
             : readiness.auth.kind === "unusable" ? `unusable — ${readiness.auth.reason}`
             : "missing";
-          report(`Key ${current}. Run /typesafe test for one sample request or /typesafe enable to allow agent tool calls.${budget ? ` ${budget.message}` : ""}`, budget ? "warning" : "info");
+          report(`Key ${current}. Run /decision test for one sample request or /decision enable to allow agent tool calls.${budget ? ` ${budget.message}` : ""}`, budget ? "warning" : "info");
           return;
         }
         if (action === "enable" || authorize) {
           if (route.config.local) {
             if (!readiness.auth.usable) {
-              report("Run /typesafe model download first: local Warden-S1 weights are not installed.", "warning");
+              report("Run /decision model download first: local Warden-S1 weights are not installed.", "warning");
               return;
             }
           } else {
             if (readiness.auth.kind === "missing") {
               const hint = hintController.consume({ kind: "missing_cloud_key", backend: route.backend });
-              report(withOptionalLines("Run /typesafe login first: no API key is configured.", hint), "warning");
+              report(withOptionalLines("Run /decision login first: no API key is configured.", hint), "warning");
               return;
             }
             if (readiness.auth.kind === "unusable") { report(`The stored key cannot be used. ${readiness.auth.reason}`, "warning"); return; }
           }
           const enabling = route;
           if (!authorize && mode.mode === "auto" && consent.status === "enabled") {
-            report("Automatic collaboration is already enabled. Use /typesafe mode manual for session-only consent.");
+            report("Automatic collaboration is already enabled. Use /decision mode manual for session-only consent.");
             return;
           }
           const previous = consent;
           if (authorize) {
-            const disclosure = `${route.consent.text} Provider: ${activeName}. Model: ${route.sentModel}. Allow proactive calls across all projects and future sessions, including headless runs. Gateway groups can use paid routes. /typesafe mode off revokes this permission.`;
-            if (!await ctx.ui.confirm("Enable automatic TypeSafe collaboration?", disclosure) || route !== enabling || consent !== previous) return;
+            const disclosure = `${route.consent.text} Provider: ${activeName}. Model: ${route.sentModel}. Allow proactive calls across all projects and future sessions, including headless runs. Gateway groups can use paid routes. /decision mode off revokes this permission.`;
+            if (!await ctx.ui.confirm("Enable automatic Decision collaboration?", disclosure) || route !== enabling || consent !== previous) return;
             const target = automatic(enabling);
             if (!matches(target, resolveSessionRoute({ [BACKEND_ENV]: activeName, [MODEL_ENV]: target.model }))) {
               report("Target changed. Select the provider and confirm again.", "warning");
@@ -818,18 +819,18 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
             }
             if (!changeMode(target)) return;
             consent = transitionConsent(consent, { type: "enable" });
-            report(`Mode: auto. Authorized ${activeName} / ${target.model} across sessions. /typesafe mode off revokes access.`);
-          } else if (await ctx.ui.confirm("Enable TypeSafe for this session?", route.consent.text) && route === enabling && consent === previous) {
+            report(`Mode: auto. Authorized ${activeName} / ${target.model} across sessions. /decision mode off revokes access.`);
+          } else if (await ctx.ui.confirm("Enable Decision for this session?", route.consent.text) && route === enabling && consent === previous) {
             if (mode.mode === "auto" && !changeMode({ mode: "manual" })) return;
             consent = transitionConsent(consent, { type: "enable" });
-            report(`TypeSafe enabled. Up to ${DEFAULT_MAX_REQUESTS} attempts in this session; /typesafe disable stops future agent calls.`);
+            report(`Decision enabled. Up to ${DEFAULT_MAX_REQUESTS} attempts in this session; /decision disable stops future agent calls.`);
           }
           return;
         }
         const sending = route;
         let request = sample;
         if (action === "playground") {
-          const text = await ctx.ui.editor("TypeSafe request JSON · edit state and questions", JSON.stringify(sample, null, 2));
+          const text = await ctx.ui.editor("Decision request JSON · edit state and questions", JSON.stringify(sample, null, 2));
           if (text === undefined) return;
           try { request = JSON.parse(text); } catch { report("Invalid JSON. Keep quoted strings on one line; nothing was sent.", "error"); return; }
         }
@@ -837,11 +838,11 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
         const validated = prepareEvaluationRequest(request, { maxInputBytes, limits: route.config.limits });
         if (sending !== route) return;
         const disclosure = validated.model ? consentFor(route.backend, validated.model) : route.consent;
-        if (!await ctx.ui.confirm("Send this TypeSafe request?", disclosure.text) || route !== sending) return;
+        if (!await ctx.ui.confirm("Send this Decision request?", disclosure.text) || route !== sending) return;
         const result = await getClient(route).evaluate(validated);
         callout = transitionCallout(callout, { type: "evaluate_succeeded" }).state;
         // Playground results stay out of LLM context; the agent tool returns its own results normally.
-        pi.appendEntry("typesafe-result", result);
+        pi.appendEntry("decision-result", result);
       } catch (error) {
         const safe = safeError(error, route.backend);
         const hint = !route.config.local

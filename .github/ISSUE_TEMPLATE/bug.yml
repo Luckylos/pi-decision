@@ -19,7 +19,7 @@ body:
   - type: textarea
     id: status
     attributes:
-      label: "`/typesafe status` output"
+      label: "`/decision status` output"
       description: Names the key source, consent, and usage; contains no key.
       render: text
     validations:

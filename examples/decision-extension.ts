@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ask, authState, createTypeSafe, choice, describeAuth, noul } from "pi-decision";
 
 // A separate extension using the public API, not pi-decision's private modules.
-// It owns its own consent and request budget; it does not reuse /typesafe enable.
+// It owns its own consent and request budget; it does not reuse /decision enable.
 export default function decisionExample(pi: ExtensionAPI): void {
   pi.registerCommand("decision-demo", {
     description: "Send one synthetic, batched decision request to TypeSafe",
