@@ -370,7 +370,7 @@ function createLocalWardenS1Transport(): {
         "configuration",
         status.diagnostic
           ? `Warden-S1 is not ready: ${status.diagnostic}`
-          : "Warden-S1 local weights are not installed. Run /decision model download first.",
+          : "Warden-S1 local weights are not installed. Run /decision model local download first.",
       );
     }
     cachedEndpoint = await ensureWardenS1Daemon({

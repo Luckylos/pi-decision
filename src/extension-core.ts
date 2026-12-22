@@ -67,7 +67,7 @@ function format(result: Evaluation<Questions>, expanded = false): string {
 }
 
 /** Host-neutral extension registration; importing the root library does not load this module. */
-export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typeof PiText; loginWithPrompt: typeof PiLogin }): void {
+export default function decisionExtension(pi: ExtensionAPI, adapter: { Text: typeof PiText; loginWithPrompt: typeof PiLogin }): void {
   const { Text, loginWithPrompt } = adapter;
   let hiddenLoadout: string[] | undefined;
   const session = createSession((hide) => {
@@ -133,7 +133,12 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
   pi.on("before_agent_start", (event) => {
     const access = session.check();
     const { mode, route, priorAttempts, client } = session;
-    if (mode.mode !== "on" || !pi.getActiveTools().includes("decision_evaluate")) return;
+    if (mode.mode !== "on") return;
+    try {
+      if (!pi.getActiveTools().includes("decision_evaluate")) return;
+    } catch {
+      return; // No reliable tool list: do not encourage a possibly filtered tool.
+    }
     const ready = access === "allow" &&
       priorAttempts + (client?.getUsage().requestsStarted ?? 0) < DEFAULT_MAX_REQUESTS &&
       deriveSessionReadiness({ route, access, spend: client?.getSpend() }).status === "ready";
@@ -166,7 +171,7 @@ export default function typesafeExtension(pi: ExtensionAPI, adapter: { Text: typ
         // The tool admits through the same rule as the library; evaluate() re-runs it idempotently.
         const request = prepareEvaluationRequest(access === "confirm" ? structuredClone(params) : params, { maxInputBytes, limits: validRoute.config.limits });
         if (request.model !== undefined && request.model !== validRoute.sentModel)
-          throw new TypeSafeIntegrationError("configuration", "Select this model with /decision model first.");
+          throw new TypeSafeIntegrationError("configuration", "Select this model with /decision model use <id> first.");
         if (access === "confirm") {
           const preview = JSON.stringify(request, null, 2);
           const size = (Buffer.byteLength(JSON.stringify(request)) / 1024).toFixed(2);

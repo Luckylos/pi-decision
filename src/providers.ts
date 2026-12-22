@@ -69,7 +69,7 @@ export function providerNames(): string[] {
 export function providerBackend(name: string): BackendSpec {
   if (Object.hasOwn(DECISIONS_BACKENDS, name)) return name as TypeSafeBackend;
   const endpoint = validate(readConfig()).get(name);
-  if (!endpoint) throw new TypeSafeIntegrationError("configuration", `Unknown judgment backend "${name}". Valid backends: ${Object.keys(DECISIONS_BACKENDS).join(", ")}. See /decision providers.`);
+  if (!endpoint) throw new TypeSafeIntegrationError("configuration", `Unknown decision provider "${name}". Built-in providers: ${Object.keys(DECISIONS_BACKENDS).join(", ")}. See /decision provider list.`);
   return endpoint;
 }
 

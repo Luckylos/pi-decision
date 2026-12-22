@@ -339,7 +339,7 @@ export function describeAuth(state: AuthState = authState()): AuthReport {
   if (config.local) {
     if (state.status === "missing") {
       const detail = state.reason ? ` (${state.reason})` : "";
-      return { level: "error", text: `${config.label}: not ready${detail} — run /decision model download to install local weights.${since}` };
+      return { level: "error", text: `${config.label}: not ready${detail} — run /decision model local download to install local weights.${since}` };
     }
     return { level: "ok", text: `${config.label}: ${state.keyName} (ready).${since}` };
   }
@@ -347,7 +347,7 @@ export function describeAuth(state: AuthState = authState()): AuthReport {
   switch (state.status) {
     case "missing": {
       const how = `a key is configured (/decision login${config.name && config.name !== DEFAULT_BACKEND ? ` ${config.name}` : ""} or ${config.keyEnv})`;
-      return { level: "error", text: `${label}: missing — every Jev judgment will fail until ${how}.${since}` };
+      return { level: "error", text: `${label}: missing — every judgment will fail until ${how}.${since}` };
     }
     case "unusable":
       return { level: "error", text: `${label}: unusable (${state.reason ?? "unknown reason"}) — judgments will fail until the key is fixed.${since}` };

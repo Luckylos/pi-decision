@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+This section covers pi-decision since the fork of [pi-typesafe](https://github.com/DevMortimer/pi-typesafe). Versions 0.19.1 and earlier below describe the upstream project.
+
+### Breaking changes
+
+- Pi now uses `/decision`, `decision_evaluate`, `PI_DECISION_*` and the `pi-decision/` data directory. Follow the [migration guide](docs/providers.md#upgrading-from-pi-typesafe) before switching installations. Provider-specific key variables and the TypeSafe SDK remain supported.
+- Use `/decision manual` (default), `/decision on` or `/decision off`. Old automatic grants do not transfer. [Review the new authorization scope](docs/providers.md#upgrading-collaboration-modes) before enabling automatic calls.
+- Use `provider list` and `model list` instead of `providers` and `models`. Select a model with `model use <id>`. Warden-S1 commands moved under `model local`. Use `status` and `login` instead of `setup`. See the [command reference](README.md#commands).
+- OpenRouter uses `/api/v1/decisions`. The legacy OpenRouter alpha and Vercel Evaluate routes are not supported.
+
+### Added
+
+- Configure user-level providers for SystemOne, OpenRouter Decisions and Vercel Decisions. Select exact model IDs, including unlisted models, and configure message-history input per model. SDK callers can resolve aliases with `providerBackend()`.
+- Persist the selected provider and model. Manual calls require approval for each request; automatic access requires explicit confirmation for one target across projects and future sessions. Off mode blocks new extension network operations without deleting credentials.
+- Register the evaluation tool for direct model use and provide automatic guidance only when authorized and ready. Add local, multi-level Tab completion and separate session attempts, current client usage and last reported cost in status.
+
+### Fixed
+
+- Git and npm installations load the Pi extension from TypeScript without a separate build. The packaged Node.js SDK retains compiled entry points.
+- Reject malformed commands before changing credentials, selections or permissions. Recheck access after interactive prompts, revoke the latest matching grant on logout and respect host tool filtering.
+- Isolate custom credentials by destination and protocol, reject redirects on custom requests and distinguish unknown costs from reported zero costs.
+
 ## 0.19.1
 
 ### Fixed

@@ -5,7 +5,7 @@ import type { BackendSpec } from "./backends.js";
 import { piDecisionDir } from "./credentials.js";
 
 export const WARDEN_S1_HINT =
-  "Hint: Local 128K-context noul, choice, and score evaluations run offline in <1 GB RAM with no API key via warden-s1 (/decision model download).";
+  "Hint: Local 128K-context noul, choice, and score evaluations run offline in <1 GB RAM with no API key via warden-s1 (/decision model local download).";
 
 export const WARDEN_S1_CREDIT =
   "Warden-S1 (Apache-2.0) by @devmortimer · https://x.com/devmortimer · https://ryanjoshuagapac.com/writing/warden-s1";

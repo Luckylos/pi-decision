@@ -29,7 +29,7 @@ test("no key at all is an error the consumer cannot mistake for a working setup"
   assert.equal(state.verified, false);
   const report = describeAuth(state);
   assert.equal(report.level, "error");
-  assert.ok(report.text.includes("every Jev judgment will fail"));
+  assert.ok(report.text.includes("every judgment will fail"));
 });
 
 test("another backend reports its own key and never the TypeSafe login hint", () => {

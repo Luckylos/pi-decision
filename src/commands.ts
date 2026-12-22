@@ -1,8 +1,8 @@
+import { completeCommand, usage, validCommand } from "./command-spec.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { BACKEND_ENV, DEFAULT_BACKEND, DECISIONS_BACKENDS, MODEL_ENV, backendHost, resolveBackend } from "./backends.js";
+import { BACKEND_ENV, DECISIONS_BACKENDS, MODEL_ENV, resolveBackend } from "./backends.js";
 import { automatic, readMode, selection } from "./mode.js";
 import { addProvider, providerBackend, providerNames } from "./providers.js";
-import type { TypeSafeBackend } from "./backends.js";
 import { DEFAULT_MAX_REQUESTS } from "./client.js";
 import { authState, clearAuthState } from "./auth.js";
 import { clearStoredApiKey, credentialsPath } from "./credentials.js";
@@ -14,15 +14,6 @@ import { DEFAULT_MAX_INPUT_BYTES, LOCAL_MAX_INPUT_BYTES, prepareEvaluationReques
 import { getWardenS1DaemonStatus } from "./warden-s1-daemon.js";
 import { currentTarget, deriveSessionReadiness, resolveSessionRoute } from "./access.js";
 import type { DecisionSession, ValidSessionRoute } from "./access.js";
-
-/** The status line naming the backend, its host, and its key variable; the model is stated once, by `Model:` or the consent sentence. */
-function backendLine(route: ValidSessionRoute): string {
-  if (route.config.protocol) return `${route.config.label} backend: ${route.config.host}${route.config.path} (${route.config.protocol}), key from ${route.config.keyEnv}.`;
-  if (route.config.local) {
-    return `${route.config.label} backend: ${backendHost(route.backend)} (local daemon, no API key, $0).`;
-  }
-  return `${route.config.label} backend: ${backendHost(route.backend)}, key from ${route.config.keyEnv}.`;
-}
 
 export function withOptionalLines(...lines: readonly (string | undefined)[]): string {
   return lines.filter((line): line is string => line !== undefined && line.length > 0).join("\n");
@@ -61,42 +52,16 @@ export function registerCommands(
 ) {
   const { canSend, getClient, resetClient } = session;
   let activeDownload: { line: string } | undefined;
-  const actions = ["on", "manual", "off", "login", "logout", "setup", "status", "test", "playground", "model", "models", "provider", "providers", "help"];
-  const cloudBackends = (Object.keys(DECISIONS_BACKENDS) as TypeSafeBackend[]).filter(name => !DECISIONS_BACKENDS[name].local);
-  const aliases = () => {
-    try { return providerNames(); } catch { return []; } // /providers reports invalid configuration.
-  };
-  const modelSubcommands = ["status", "download"] as const;
   pi.registerCommand("decision", {
     description: "Decision modes, providers, models, login, usage, test and playground",
-    getArgumentCompletions(prefix) {
-      const { route } = session;
-      const [verb, ...rest] = prefix.split(/\s+/);
-
-      if (rest.length && (verb === "login" || verb === "logout")) {
-        const typed = rest.join(" ");
-        const names = [...cloudBackends, ...aliases()].filter(name => name.startsWith(typed));
-        return names.length ? names.map(name => ({ value: `${verb} ${name}`, label: name })) : null;
-      }
-      if (rest.length && verb === "provider") {
-        const choices = ["add", ...[...Object.keys(DECISIONS_BACKENDS), ...aliases()].map(name => "use " + name)];
-        return choices.filter(item => item.startsWith(rest.join(" "))).map(item => ({value: "provider " + item, label: item}));
-      }
-      if (rest.length && verb === "model") {
-        const typed = rest.join(" ");
-        const subs = [...modelSubcommands, ...Object.keys(route.status === "valid" ? route.config.models ?? {} : {})].filter(sub => sub.startsWith(typed));
-        return subs.length ? subs.map(sub => ({ value: `model ${sub}`, label: sub })) : null;
-      }
-      const matches = actions.filter(action => action.startsWith(prefix)).map(action => ({ value: action, label: action }));
-      return matches.length ? matches : null;
-    },
+    getArgumentCompletions: prefix => completeCommand(prefix, session.route),
     async handler(args, ctx) {
       const access = session.check();
       const { route, mode, client, lastCost, priorAttempts } = session;
       const status = access === "allow" ? "enabled" : access === "confirm" ? "on demand" : "disabled";
       const [action = "status", ...rest] = args.trim().split(/\s+/).filter(Boolean);
       const backendArg = rest[0];
-      const backendChoices = cloudBackends.join(", ");
+      const list = !backendArg || backendArg === "list";
       const report = (text: string, level: "info" | "warning" | "error" = "info") => {
         if (ctx.hasUI) ctx.ui.notify(text, level);
         else pi.sendMessage({ customType: "decision-status", content: text, display: true });
@@ -106,10 +71,13 @@ export function registerCommands(
         report("Tool calls stopped for this session. Cannot save Decision mode. Check directory permissions before restarting, as previous consent may still be saved.", "error");
         return false;
       }
-      const selectModel = action === "model" && backendArg && !["status", "download"].includes(backendArg);
+      if (action === "help" || !validCommand([action, ...rest])) {
+        report(withOptionalLines(usage, WARDEN_S1_CREDIT), args.trim() === "help" ? "info" : "warning");
+        return;
+      }
+      const selectModel = action === "model" && backendArg === "use";
       const authorize = action === "on";
       if (authorize || action === "manual" || action === "off") {
-        if (rest.length) { report("Usage: /decision on | manual | off", "warning"); return; }
         if (!ctx.hasUI) { report("Changing mode requires interactive Pi.", "warning"); return; }
         if (!authorize) {
           if (changeMode({ mode: action, ...selection(route) })) {
@@ -119,24 +87,21 @@ export function registerCommands(
         }
       }
 
-      if (action === "help" || !actions.includes(action)) {
-        const usageLine = `Usage: /decision on | manual | off | login | logout | setup | status | test | playground | model [status | download | <id>] | providers | provider add [alias] | provider use <name> [model] | models | help. login and logout take a cloud backend name: ${backendChoices}. Set ${BACKEND_ENV}=warden-s1 for local offline evaluations.`;
-        report(withOptionalLines(usageLine, WARDEN_S1_CREDIT), action === "help" ? "info" : "warning");
-        return;
-      }
       const offline = mode.mode === "off" || mode.mode === "blocked";
-      if (offline && !authorize && !["status", "logout", "providers", "provider", "models"].includes(action) && !selectModel) {
+      const localModelCommand = action === "model" && backendArg === "local";
+      const needsNetwork = ["login", "test", "playground"].includes(action) || (localModelCommand && rest[1] === "download");
+      if (offline && needsNetwork) {
         report("Decision is disabled. Use /decision manual or /decision on.", "warning");
         return;
       }
-      if (action === "provider" || action === "providers" || action === "models" || selectModel) {
+      if (action === "provider" || (action === "model" && !localModelCommand)) {
         try {
-          if (action === "providers") {
+          if (action === "provider" && list) {
             report([...Object.keys(DECISIONS_BACKENDS), ...providerNames()].join(", "));
             return;
           }
           if (!ctx.hasUI) { report("Provider management requires interactive Pi.", "warning"); return; }
-          if (action === "models") {
+          if (action === "model" && list) {
             if (route.status === "invalid") { report(route.error, "warning"); return; }
             const { config, sentModel } = route;
             const listed = [sentModel, ...Object.keys(config.models ?? {})];
@@ -146,7 +111,7 @@ export function registerCommands(
               listed.push(...await getClient(route).listModels());
               if (session.route !== route) return;
             }
-            report([...new Set(listed)].join(", ") + ". You can also enter an unlisted model ID.");
+            report([...new Set(listed)].join(", ") + ". Select any ID with /decision model use <id>.");
             return;
           }
           if (action === "provider" && backendArg === "add") {
@@ -160,20 +125,20 @@ export function registerCommands(
             report(`Saved ${alias}. Select with /decision provider use ${alias} [model].`);
             return;
           }
-          const alias = selectModel && route.status === "valid" ? route.config.name ?? route.config.label
-            : backendArg === "use" ? rest[1] : undefined;
+          if (selectModel && route.status === "invalid") { report(route.error, "warning"); return; }
+          const alias = selectModel && route.status === "valid" ? route.config.name ?? route.config.label : rest[1];
           if (!alias) { report("Usage: /decision provider use <alias> [model]", "warning"); return; }
-          const selected = selectModel ? (backendArg === "use" && rest[1] ? rest[1] : backendArg) : rest[2];
+          const selected = selectModel ? rest[1] : rest[2];
           const next = resolveSessionRoute({ [BACKEND_ENV]: alias, [MODEL_ENV]: selected });
           if (next.status === "invalid") { report(next.error, "warning"); return; }
           if (mode.mode === "blocked") { report("Reset Decision with /decision off or /decision manual first.", "warning"); return; }
           if (!changeMode({ mode: mode.mode === "off" ? "off" : "manual", ...selection(next) }, next)) return;
-          report(`${backendLine(next)} Model: ${next.sentModel}. Mode: ${session.mode.mode}.`);
+          report(`Provider: ${alias}. Model: ${next.sentModel}. Mode: ${session.mode.mode}.`);
         } catch (error) { report(safeError(error).message, "error"); }
         return;
       }
       if (action === "model") {
-        const sub = rest[0] ?? "status";
+        const sub = rest[1];
         if (sub === "status") {
           const modelStatus = getWardenS1Status(undefined, { refreshProbe: true });
           const stateText = activeDownload
@@ -181,17 +146,17 @@ export function registerCommands(
             : modelStatus.installed
               ? `installed and verified (${mib(modelStatus.downloadedBytes)} MiB on disk, ${modelStatus.manifest?.files.length ?? 0} SHA-256 verified files)`
               : modelStatus.incomplete
-                ? `incomplete (${mib(modelStatus.downloadedBytes)} of ${mib(modelStatus.totalBytes)} MiB; /decision model download resumes it)`
-                : `not downloaded (${modelStatus.expectedMib} MiB; run /decision model download)`;
+                ? `incomplete (${mib(modelStatus.downloadedBytes)} of ${mib(modelStatus.totalBytes)} MiB; /decision model local download resumes it)`
+                : `not downloaded (${modelStatus.expectedMib} MiB; run /decision model local download)`;
           const backendText = route.status === "valid" && route.backend === "warden-s1"
-            ? `active (${BACKEND_ENV}=warden-s1; 127.0.0.1 loopback, no API key, $0).`
-            : `not active (set ${BACKEND_ENV}=warden-s1 and reload Pi to route judgments locally).`;
-          const daemonText = await formatDaemonStatusLine();
+            ? `active (warden-s1; 127.0.0.1 loopback, no API key, $0).`
+            : `not active (use /decision provider use warden-s1 to route judgments locally).`;
+          const daemonText = offline ? "Daemon: not queried while disabled." : await formatDaemonStatusLine();
           const lines = [
             `Warden-S1 local model: runtime ${modelStatus.runtime}; repo ${modelStatus.repoId} (model ${modelStatus.modelId}).`,
             `Cache: ${modelStatus.modelDir}.`,
             `State: ${stateText}${process.env[MOCK_WEIGHTS_ENV] === "1" ? `; ${MOCK_WEIGHTS_ENV}=1 runs synthetic weights` : ""}${modelStatus.diagnostic ? `; ${modelStatus.diagnostic}` : ""}.`,
-            `Backend: ${backendText}`,
+            `Provider: ${backendText}`,
             daemonText,
             WARDEN_S1_CREDIT,
           ];
@@ -202,8 +167,8 @@ export function registerCommands(
           const current = getWardenS1Status(undefined, { refreshProbe: true });
           if (current.ready) {
             const activation = route.status === "valid" && route.backend === "warden-s1"
-              ? `${BACKEND_ENV}=warden-s1 is active.`
-              : `Set ${BACKEND_ENV}=warden-s1 and reload Pi to route judgments locally.`;
+              ? `Warden-S1 is active.`
+              : `Use /decision provider use warden-s1 to route judgments locally.`;
             report(withOptionalLines(
               `Warden-S1 (${current.runtime}) is already downloaded and verified at ${current.modelDir} (${mib(current.downloadedBytes)} MiB). ${activation}`,
               WARDEN_S1_CREDIT,
@@ -224,15 +189,15 @@ export function registerCommands(
           }).then(
             (result) => {
               const activation = route.status === "valid" && route.backend === "warden-s1"
-                ? `Local judgments are ready via ${BACKEND_ENV}=warden-s1.`
-                : `Set ${BACKEND_ENV}=warden-s1 and reload Pi to route judgments locally.`;
+                ? `Local judgments are ready via Warden-S1.`
+                : `Use /decision provider use warden-s1 to route judgments locally.`;
               report(withOptionalLines(
                 `Warden-S1 (${result.runtime}) downloaded and SHA-256 verified at ${result.modelDir} (${mib(result.totalBytes)} MiB). ${activation}`,
                 WARDEN_S1_CREDIT,
               ), "info");
             },
             (error: unknown) => {
-              report(`Warden-S1 download failed: ${error instanceof Error ? error.message : String(error)}. Run /decision model download to resume.`, "warning");
+              report(`Warden-S1 download failed: ${error instanceof Error ? error.message : String(error)}. Run /decision model local download to resume.`, "warning");
             },
           ).finally(() => {
             if (activeDownload === tracker) activeDownload = undefined;
@@ -246,51 +211,41 @@ export function registerCommands(
           }
           return;
         }
-        report(withOptionalLines("Usage: /decision model status | download.", WARDEN_S1_CREDIT), "warning");
+        report(withOptionalLines("Usage: /decision model local status | download.", WARDEN_S1_CREDIT), "warning");
         return;
       }
       if (action === "status") {
         const spend = client?.getSpend();
         const readiness = deriveSessionReadiness({ route, access, spend });
-        const attempts = spend
-          ? `Session ${priorAttempts + spend.session.requestsStarted}/${DEFAULT_MAX_REQUESTS} attempts, ${spend.session.requestsSucceeded} successful, ${spend.session.requestsFailed} failed, ${spend.session.inputTokens} input tokens (~$${spend.session.estimatedUsd.toFixed(4)}).`
-          : `Session ${priorAttempts}/${DEFAULT_MAX_REQUESTS} attempts; no client yet for this route.`;
-        const today = spend
-          ? `Today ${spend.today.requestsStarted} requests (${spend.today.requestsSucceeded} ok, ${spend.today.requestsFailed} failed), ${spend.today.inputTokens} input tokens, ~$${spend.today.estimatedUsd.toFixed(4)}.`
-          : "";
+        const attempts = priorAttempts + (spend?.session.requestsStarted ?? 0);
+        const heading = `Decision: ${status}. Mode: ${mode.mode}.`;
+        const sessionUsage = `Session: ${attempts}/${DEFAULT_MAX_REQUESTS} attempts.`;
         if (readiness.status === "invalid_backend") {
-          const summary = [
-            `Decision: ${status}. Mode: ${mode.mode}.`,
-            `Backend: ${BACKEND_ENV} is invalid — ${readiness.error} Judgments will fail.`,
-            attempts,
-            "Session limits reset on session start/reload; daily counters persist and caps come from client options or PI_DECISION_MAX_* environment variables.",
-          ].join(" ");
-          report(withOptionalLines(summary, WARDEN_S1_CREDIT), "warning");
+          report(withOptionalLines(heading, `${BACKEND_ENV} is invalid — ${readiness.error}`, sessionUsage), "warning");
           return;
         }
+        const { config, sentModel } = readiness.route;
         const budget = readiness.status === "ready" ? undefined : readiness.budget;
-        const version = !readiness.route.consent.namesModel ? `Model: ${readiness.route.sentModel}.` : "";
-        const hint = !readiness.route.config.local && readiness.auth.kind === "missing"
+        const hint = readiness.route.backend === "typesafe" && readiness.auth.kind === "missing"
           ? hintController.consume({ kind: "missing_cloud_key", backend: readiness.route.backend })
           : undefined;
-        const summary = [
-          `Decision: ${status}. Mode: ${mode.mode}.`,
-          mode.mode === "manual" ? "Authorization: Per request. Collaboration: On demand."
+        const summary = withOptionalLines(
+          heading,
+          `Provider: ${config.name ?? config.label}`,
+          `Model: ${sentModel}.`,
+          `Protocol: ${config.protocol ?? "built-in"}`,
+          config.local ? "Local daemon, no API key, $0. Requests stay on 127.0.0.1." : `Endpoint: ${config.host}${config.path ?? ""}`,
+          readiness.authReport.text,
+          access === "confirm" ? "Authorization: Per request. Collaboration: On demand."
             : access === "allow" ? "Authorization: Granted. Collaboration: Automatic."
             : "Authorization: Revoked. Collaboration: Disabled.",
-          `Provider: ${readiness.route.config.name ?? readiness.route.config.label}. Protocol: ${readiness.route.config.protocol ?? "built-in"}. Endpoint: ${readiness.route.config.host}${readiness.route.config.path ?? ""}.`,
+          sessionUsage,
+          spend && `Current client: ${spend.session.requestsSucceeded} successful, ${spend.session.requestsFailed} failed, ${spend.session.inputTokens} input tokens (~$${spend.session.estimatedUsd.toFixed(4)}).`,
+          spend && `Today: ${spend.today.requestsStarted} requests, ${spend.today.inputTokens} input tokens (~$${spend.today.estimatedUsd.toFixed(4)}).`,
           `Last reported cost: ${lastCost === undefined ? "Unknown" : "$" + lastCost}.`,
-          backendLine(readiness.route),
-          readiness.authReport.text,
-          attempts,
-          today,
-          budget?.message ?? "",
-          version,
-          readiness.route.backend === DEFAULT_BACKEND ? "" : `Set ${MODEL_ENV} to send another model.`,
-          "Session limits reset on session start/reload; daily counters persist and caps come from client options or PI_DECISION_MAX_* environment variables.",
-          readiness.route.consent.text,
-        ].filter((part) => part !== "").join(" ");
-        report(withOptionalLines(summary, hint, WARDEN_S1_CREDIT), readiness.status === "blocked_auth" || readiness.status === "blocked_budget" ? "warning" : "info");
+          budget?.message, hint, config.local || hint ? WARDEN_S1_CREDIT : undefined,
+        );
+        report(summary, readiness.status === "blocked_auth" || readiness.status === "blocked_budget" ? "warning" : "info");
         return;
       }
       // Invalid route carries no backend id: decline every command that would touch keys, consent, or the API.
@@ -298,7 +253,7 @@ export function registerCommands(
         if (action === "login" || action === "logout") {
           report(`${route.error} No key change fixes that, so /decision ${action} does nothing: fix or unset ${BACKEND_ENV} first.`, "warning");
         } else {
-          report(`${route.error} /decision ${action} cannot run until ${BACKEND_ENV} names a valid backend or is unset.`, "warning");
+          report(`${route.error} /decision ${action} cannot run until ${BACKEND_ENV} names a valid provider or is unset.`, "warning");
         }
         return;
       }
@@ -332,7 +287,7 @@ export function registerCommands(
           return;
         }
         if (action === "login" && config.local) {
-          report(`${config.label} runs locally on 127.0.0.1 and does not use an API key. Run /decision model download to install local weights or /decision model status to check it.`);
+          report(`${config.label} runs locally on 127.0.0.1 and does not use an API key. Run /decision model local download to install local weights or /decision model local status to check it.`);
           return;
         }
         if (!ctx.hasUI) {
@@ -348,10 +303,10 @@ export function registerCommands(
         }
         const readiness = deriveSessionReadiness({ route, access, spend: client?.getSpend() });
         if (readiness.status === "invalid_backend") {
-          report(`${readiness.error} /decision ${action} cannot run until ${BACKEND_ENV} names a valid backend or is unset.`, "warning");
+          report(`${readiness.error} /decision ${action} cannot run until ${BACKEND_ENV} names a valid provider or is unset.`, "warning");
           return;
         }
-        if (action === "login" || (action === "setup" && !route.config.local && readiness.auth.kind === "missing")) {
+        if (action === "login") {
           // The one rule for every backend: the stored key is used unless the backend's variable is set, and then it wins.
           if (process.env[config.keyEnv]?.trim()) {
             report(`${config.keyEnv} is set in the environment and takes precedence over a stored key. Unset it before using /decision login.`, "warning");
@@ -366,7 +321,7 @@ export function registerCommands(
           if (!canSend(route, mode)) return;
           const login = await loginWithPrompt(ctx, { canVerify: () => canSend(route, mode), backend: typeof spec === "object" && loginModel ? { ...spec, defaultModel: loginModel } : spec });
           if (login === undefined) {
-            const hint = action === "setup" && !route.config.local
+            const hint = !route.config.local && readiness.auth.kind === "missing"
               ? hintController.consume({ kind: "missing_cloud_key", backend: route.backend })
               : undefined;
             report(withOptionalLines("Login cancelled; nothing was saved.", hint));
@@ -379,30 +334,14 @@ export function registerCommands(
           const proof = login.models === undefined ? "verified with one request" : `verified (${login.models} model${login.models === 1 ? "" : "s"} available)`;
           const nextStep = isActive
             ? (access === "allow" ? "" : " Run /decision on to authorize automatic collaboration.")
-            : ` ${BACKEND_ENV} is ${activeName}; set it to ${config.name ?? config.label} to send judgments there.`;
+            : ` Active provider: ${activeName}. Run /decision provider use ${config.name ?? config.label} to send judgments there.`;
           report(`${config.label} key ${proof} and saved to ${login.path} with owner-only permissions.${nextStep}`);
-          return;
-        }
-        if (action === "setup") {
-          const budget = readiness.status === "ready" ? undefined : readiness.budget;
-          if (route.config.local) {
-            if (!readiness.auth.usable) {
-              report("Warden-S1 local weights are not installed. Run /decision model download first, then /decision on.", "warning");
-              return;
-            }
-            report(`Warden-S1 local model is ready (no API key, $0). Run /decision test for one sample request or /decision on to authorize automatic collaboration.${budget ? ` ${budget.message}` : ""}`, budget ? "warning" : "info");
-            return;
-          }
-          const current = readiness.auth.kind === "environment" || readiness.auth.kind === "stored" ? `configured via ${readiness.auth.keyName}`
-            : readiness.auth.kind === "unusable" ? `unusable — ${readiness.auth.reason}`
-            : "missing";
-          report(`Key ${current}. Run /decision test for one sample request or /decision on to authorize automatic collaboration.${budget ? ` ${budget.message}` : ""}`, budget ? "warning" : "info");
           return;
         }
         if (authorize) {
           if (route.config.local) {
             if (!readiness.auth.usable) {
-              report("Run /decision model download first: local Warden-S1 weights are not installed.", "warning");
+              report("Run /decision model local download first: local Warden-S1 weights are not installed.", "warning");
               return;
             }
           } else {
@@ -435,7 +374,7 @@ export function registerCommands(
         const maxInputBytes = route.config.local ? LOCAL_MAX_INPUT_BYTES : DEFAULT_MAX_INPUT_BYTES;
         const validated = prepareEvaluationRequest(request, { maxInputBytes, limits: route.config.limits });
         if (validated.model !== undefined && validated.model !== route.sentModel) {
-          report("Select this model with /decision model first.", "warning");
+          report("Select this model with /decision model use <id> first.", "warning");
           return;
         }
         const disclosure = route.consent;

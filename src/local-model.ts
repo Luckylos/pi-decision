@@ -340,7 +340,7 @@ export function probeMlxPython(options: ProbeMlxOptions = {}): MlxProbeResult {
     }
   }
 
-  const result: MlxProbeResult = { available: false, reason: "Python with mlx and mlx_lm not found (run /decision model download or pip install mlx mlx-lm)" };
+  const result: MlxProbeResult = { available: false, reason: "Python with mlx and mlx_lm not found (run /decision model local download or pip install mlx mlx-lm)" };
   if (canCache) {
     // Never cache a timeout or spawn error as permanent available: false.
     if (hadTransientError) cachedMlxProbe = undefined;
@@ -391,7 +391,7 @@ export function selectWardenS1Runtime(config?: Partial<LocalModelConfig>, option
     if (!probe.available) {
       if (options.forDownload) return build("mlx");
       return build("mlx", {
-        diagnostic: `Requested runtime "mlx" is unavailable: ${probe.reason ?? "Python with mlx and mlx_lm not found"}. Run /decision model download to provision ${resolveManagedMlxVenvDir(env)}, install mlx and mlx-lm, or switch runtime to "auto" or "onnx".`,
+        diagnostic: `Requested runtime "mlx" is unavailable: ${probe.reason ?? "Python with mlx and mlx_lm not found"}. Run /decision model local download to provision ${resolveManagedMlxVenvDir(env)}, install mlx and mlx-lm, or switch runtime to "auto" or "onnx".`,
       });
     }
     return build("mlx", probe.python ? { mlxPython: probe.python } : undefined);
@@ -508,7 +508,7 @@ export function getWardenS1Status(config?: Partial<LocalModelConfig>, options: S
   const env = options.env ?? process.env;
   const diagnostic = selection.diagnostic ?? (
     !options.forDownload && selection.runtime === "mlx" && !selection.mlxPython && filesComplete
-      ? `MLX runtime is not provisioned yet; run /decision model download to provision ${resolveManagedMlxVenvDir(env)}`
+      ? `MLX runtime is not provisioned yet; run /decision model local download to provision ${resolveManagedMlxVenvDir(env)}`
       : undefined
   );
   const state = deriveWardenS1ModelState({ ready, installed, incomplete, diagnostic });

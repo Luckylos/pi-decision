@@ -210,7 +210,7 @@ test("one-time Warden-S1 hint fires at most once across sessions on missing clou
   await first.runCommand("status");
   const secondNotice = first.notices.at(-1)?.text ?? "";
   assert.equal(secondNotice.includes(WARDEN_S1_HINT), false, "hint must not repeat in same session");
-  assert.ok(secondNotice.includes(WARDEN_S1_CREDIT), "footer stays on status");
+  assert.ok(!secondNotice.includes(WARDEN_S1_CREDIT), "no local footer without a hint on cloud status");
 
   const reloaded = await loadExtension();
   await reloaded.runCommand("status");
@@ -268,7 +268,7 @@ test("one-time hint fires on cloud HTTP 400 >33K-token context error, byte budge
   assert.equal(pi3.notices.filter(n => n.text.includes(WARDEN_S1_HINT)).length, 1);
 });
 
-test("quiet maker credit appears only on model download/status and status/help footers, never in tool results or session_start", async () => {
+test("quiet maker credit appears only on model local download/status and status/help footers, never in tool results or session_start", async () => {
   process.env.TYPESAFE_API_KEY = "ts_fake_key_0123456789abcdef";
   const pi = await loadExtension();
   await pi.startSession();
@@ -291,7 +291,7 @@ test("quiet maker credit appears only on model download/status and status/help f
   assert.equal(resView.render(120).join("\n").includes("@devmortimer"), false, "never in renderResult");
 
   await pi.runCommand("status");
-  assert.ok((pi.notices.at(-1)?.text ?? "").includes(WARDEN_S1_CREDIT));
+  assert.ok(!(pi.notices.at(-1)?.text ?? "").includes(WARDEN_S1_CREDIT));
 
   await pi.runCommand("help");
   assert.ok((pi.notices.at(-1)?.text ?? "").includes(WARDEN_S1_CREDIT));
@@ -300,14 +300,12 @@ test("quiet maker credit appears only on model download/status and status/help f
   await pi.runCommand("unknown-subcommand");
   assert.ok((pi.notices.at(-1)?.text ?? "").includes(WARDEN_S1_CREDIT));
 
-  await pi.runCommand("model status");
+  await pi.runCommand("model local status");
   const modelStatusText = pi.notices.at(-1)?.text ?? "";
   assert.ok(modelStatusText.includes(WARDEN_S1_CREDIT), modelStatusText);
   assert.ok(modelStatusText.includes("Daemon: not running."), modelStatusText);
   assert.equal(modelStatusText.includes("  "), false, modelStatusText);
 
-  await pi.runCommand("model");
-  assert.ok((pi.notices.at(-1)?.text ?? "").includes(WARDEN_S1_CREDIT));
 });
 
 test("warden-s1 backend requires no API key, normalizes score legends, prices at $0, and admits 2 MiB payloads", async () => {
@@ -328,7 +326,7 @@ test("warden-s1 backend requires no API key, normalizes score legends, prices at
   assert.equal(missingAuth.verified, false);
   const missingDesc = describeAuth(missingAuth);
   assert.equal(missingDesc.level, "error");
-  assert.ok(missingDesc.text.includes("/decision model download"), missingDesc.text);
+  assert.ok(missingDesc.text.includes("/decision model local download"), missingDesc.text);
   assert.equal(missingDesc.text.includes("TYPESAFE_API_KEY"), false);
 
   // Injected fetch works with no API key and normalizes array legend to indexed object.
@@ -378,7 +376,7 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   );
   await assert.rejects(
     ensureApiKey(pi.ctx, { backend: "warden-s1" }),
-    (err: unknown) => err instanceof TypeSafeIntegrationError && err.code === "configuration" && err.message.includes("/decision model download"),
+    (err: unknown) => err instanceof TypeSafeIntegrationError && err.code === "configuration" && err.message.includes("/decision model local download"),
   );
   assert.throws(
     () => storeApiKey("ts_fake_key_0123456789abcdef", "warden-s1"),
@@ -390,8 +388,8 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   assert.equal(loginCompletions.some(c => c.value.includes("warden-s1")), false);
   const logoutCompletions = (await pi.command.getArgumentCompletions?.("logout ")) ?? [];
   assert.equal(logoutCompletions.some(c => c.value.includes("warden-s1")), false);
-  const modelCompletions = (await pi.command.getArgumentCompletions?.("model ")) ?? [];
-  assert.deepEqual(modelCompletions.map(c => c.value), ["model status", "model download"]);
+  const modelCompletions = (await pi.command.getArgumentCompletions?.("model local ")) ?? [];
+  assert.deepEqual(modelCompletions.map(c => c.value), ["model local status", "model local download"]);
 
   await pi.runCommand("login");
   assert.ok((pi.notices.at(-1)?.text ?? "").includes("does not use an API key"));
@@ -401,20 +399,20 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
 
   await pi.runCommand("status");
   const statusText = pi.notices.at(-1)?.text ?? "";
-  assert.ok(statusText.includes("Warden-S1 backend: 127.0.0.1 (local daemon, no API key, $0)."), statusText);
+  assert.ok(statusText.includes("Local daemon, no API key, $0."), statusText);
   assert.ok(statusText.includes("stay on 127.0.0.1"), statusText);
   assert.ok(statusText.includes(WARDEN_S1_CREDIT), statusText);
   assert.equal(statusText.includes(WARDEN_S1_HINT), false, "hint must never fire when backend is warden-s1");
   assert.equal(statusText.includes("  "), false, statusText);
 
   await pi.runCommand("on");
-  assert.ok((pi.notices.at(-1)?.text ?? "").includes("/decision model download"));
+  assert.ok((pi.notices.at(-1)?.text ?? "").includes("/decision model local download"));
 
-  // Without weights or daemon, live client.evaluate rejects with configuration naming /decision model download without touching usage.json.
+  // Without weights or daemon, live client.evaluate rejects with configuration naming /decision model local download without touching usage.json.
   const liveClient = createTypeSafe({ backend: "warden-s1" });
   await assert.rejects(
     liveClient.evaluate({ state: "hello", questions: { q: noul("Hi?") } }),
-    (err: unknown) => err instanceof TypeSafeIntegrationError && err.code === "configuration" && err.message.includes("/decision model download"),
+    (err: unknown) => err instanceof TypeSafeIntegrationError && err.code === "configuration" && err.message.includes("/decision model local download"),
   );
   assert.equal(existsSync(usagePath()), false, "missing weights must not write usage.json");
 
@@ -429,7 +427,7 @@ test("warden-s1 rejects loginWithPrompt, checks local readiness in ensureApiKey,
   assert.ok((pi.notices.at(-1)?.text ?? "").includes("Mode: on."));
 });
 
-test("/decision model download reports completion with maker credit when already verified", async () => {
+test("/decision model local download reports completion with maker credit when already verified", async () => {
   // Seed a verified ready manifest for the active host runtime so download command completes offline.
   const initial = getWardenS1Status(undefined, { refreshProbe: true });
   mkdirSync(initial.modelDir, { recursive: true });
@@ -451,7 +449,7 @@ test("/decision model download reports completion with maker credit when already
   const seeded = getWardenS1Status(undefined, { refreshProbe: true });
   if (seeded.ready) {
     const pi = await loadExtension();
-    await pi.runCommand("model download");
+    await pi.runCommand("model local download");
     const notice = pi.notices.at(-1)?.text ?? "";
     assert.ok(notice.includes("already downloaded and verified"), notice);
     assert.ok(notice.includes(WARDEN_S1_CREDIT), notice);
@@ -565,9 +563,9 @@ test("mock-weights loopback singleton daemon: cold-start spawn, typed answers, >
     assert.equal(daemonStatus.stats?.pid, meta1.pid);
     assert.ok((daemonStatus.stats?.requests_served ?? 0) >= 2);
 
-    // /decision model status reports the live singleton daemon and maker credit.
+    // /decision model local status reports the live singleton daemon and maker credit.
     const pi = await loadExtension();
-    await pi.runCommand("model status");
+    await pi.runCommand("model local status");
     const statusText = pi.notices.at(-1)?.text ?? "";
     assert.ok(statusText.includes(`Daemon: running (pid ${meta1.pid}`), statusText);
     assert.ok(statusText.includes(WARDEN_S1_CREDIT), statusText);

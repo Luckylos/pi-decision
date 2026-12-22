@@ -1,5 +1,5 @@
 import { wrap as wrapTextWithAnsi } from "@oh-my-pi/pi-tui/text/width";
-import typesafeExtension from "../src/extension-core.ts";
+import decisionExtension from "../src/extension-core.ts";
 import { loginWithPrompt } from "../src/login.ts";
 
 export default function ompTypeSafe(pi) {
@@ -18,7 +18,7 @@ export default function ompTypeSafe(pi) {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  typesafeExtension(host, {
+  decisionExtension(host, {
     Text: class {
       constructor(text) { this.text = text; }
       render(width) { return wrapTextWithAnsi(this.text, width); }
