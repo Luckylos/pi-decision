@@ -24,14 +24,14 @@ pi install git:github.com/Luckylos/pi-decision
 
 Pi installs the runtime dependencies and loads `src/extension.ts` directly from Git or npm. No build step is required. For a local checkout, run `npm ci` before `pi install "$PWD"` because Pi leaves local dependencies untouched.
 
-Restart Pi or run `/reload`. In Pi, start with `/decision` to inspect the saved mode and destination. A new installation starts in `manual` with TypeSafe selected. To use another service, [configure a provider](docs/providers.md#select-and-verify) **before entering a key**.
+Restart Pi or run `/reload`. In Pi, start with `/decision` to inspect the saved mode and destination. A new installation starts in `off` with TypeSafe selected. To use another service, [configure a provider](docs/providers.md#select-and-verify) **before entering a key**.
 
 ```text
 /decision provider
 /decision status
 ```
 
-1. Check the provider, endpoint and exact model. For TypeSafe, get a key from [console.typesafe.ai](https://console.typesafe.ai). Run `/decision login` only if needed. Pi masks input and stores the verified key in `~/.pi/agent/pi-decision/auth.json`. An environment key takes precedence.
+1. Check the provider, endpoint and exact model. For TypeSafe, get a key from [console.typesafe.ai](https://console.typesafe.ai). Run `/decision manual` to allow confirmed requests, then `/decision login` only if needed. Pi masks input and stores the verified key in `~/.pi/agent/pi-decision/auth.json`. An environment key takes precedence.
 2. Run `/decision test` and confirm one sample request. Login verification may also send a request. Both can incur charges. Neither enables automatic collaboration.
 3. Ask the agent: **“Use decision_evaluate to classify ‘I was billed twice’ as billing or technical support.”** In `manual`, review the input and approve just this request. For persistent access, read [Automatic collaboration](docs/providers.md#automatic-collaboration) before running `/decision on`.
 
@@ -66,7 +66,9 @@ Read probabilities and confidence alongside the answer. Confidence describes how
 
 ## The agent tool
 
-The default is `manual`: explicitly ask the agent to use the tool. Each call needs interactive approval; headless calls are refused. With `/decision on`, confirm one provider and model for all projects and future sessions, including headless runs. Pi suggests the tool for triage, risk assessment and scoring. The main model decides when to use it. Startup sends no evaluation. `/decision off` revokes access without forgetting the selected model. **Upgrading?** Old automatic grants are not reused. See [mode migration](docs/providers.md#upgrading-collaboration-modes).
+Without a saved mode, Decision starts **off**. The `/decision` command stays available. Pi hides the tool declaration, JSON Schema and associated instructions from the model. Turning it off later preserves conversation history.
+
+Run `/decision manual` to expose the tool without proactive guidance. Each call needs interactive approval. Headless calls are refused. With `/decision on`, confirm one provider and model for all projects and future sessions, including headless runs. Pi suggests the tool for triage, risk assessment and scoring. The main model decides when to use it. Startup sends no evaluation. `/decision off` revokes access without forgetting the selected model. **Upgrading?** Saved `off`, `manual` and `on` modes persist. Legacy `auto` grants require fresh approval. See [mode migration](docs/providers.md#upgrading-collaboration-modes).
 
 The tool accepts JSON `state` plus 1 to 32 questions (providers may set lower limits) and returns answers, model, token usage, and elapsed time. Good uses: triaging a list of issues in one call, deciding which of several files a change belongs to, checking whether a reply answers the question that was asked, scoring candidates against a rubric you wrote. Bad uses: anything that needs reasoning across steps, or a single question that mixes several judgments.
 
@@ -130,7 +132,7 @@ Playground and test results are shown in the terminal only; they do not enter th
 ## Questions people ask
 
 **Do I need a key to install?**
-Installation requires no key. Login, model discovery and manual tests can contact the provider in manual mode. Keys for TypeSafe cloud come from [console.typesafe.ai](https://console.typesafe.ai). To run offline with no API key and `$0` spend, run `/decision model local download` then select `/decision provider use warden-s1`.
+Installation requires no key. Login, model discovery and manual tests can contact the provider in manual mode. Keys for TypeSafe cloud come from [console.typesafe.ai](https://console.typesafe.ai). To run offline with no API key and `$0` spend, run `/decision manual`, download the weights with `/decision model local download`, then select `/decision provider use warden-s1`.
 
 **What does a request cost?**
 Rates depend on the provider and model. A missing cost is unknown. The default session cap is 20 attempts. Daily spending limits use estimates when reported costs are unavailable.

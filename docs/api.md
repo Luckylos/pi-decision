@@ -183,6 +183,8 @@ console.log(formatCalibration(calibrate("action guard", samplesOf(results).sampl
 
 `piDecisionDir()` returns the user data directory under the Pi agent directory. See [migration instructions](providers.md#upgrading-from-pi-typesafe).
 
+Pi defaults to `off` without a saved mode. The management command remains available. Pi exposes the tool schema in `manual` and `on` subject to host filters. Standalone `createTypeSafe` callers manage their own authorization independently of Pi.
+
 `decision_evaluate` is the only tool the package registers. It already accepts typed Choice, Score, and Noul questions, including the aliases above, so a separate "ask Jev" tool would duplicate the admission seam and give the model two ways to do one thing. `ask()` is the author-facing half of that seam; both run through `prepareEvaluationRequest`, so what one accepts the others accept. The Pi extension restores the saved selection at session start. `PI_DECISION_BACKEND` and `PI_DECISION_MODEL` override the initial route, not authorization. In-session changes via `/decision provider use <alias> [model]` and `/decision model use <id>` take effect immediately and persist. Re-selecting a route clears automatic permission and leaves off mode off. Check `/decision status` for the active route. See the [command reference](../README.md#commands) and [provider guide](providers.md#select-and-verify).
 
 Your extension owns its own user consent and budget; Decision modes govern this extension, not independent SDK calls. See [`../examples/decision-extension.ts`](../examples/decision-extension.ts) and [pi-warden](https://github.com/DevMortimer/pi-warden) for a full extension built this way.

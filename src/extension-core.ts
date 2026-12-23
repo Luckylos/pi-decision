@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import type { AgentToolResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Static } from "typebox";
 import type { Text as PiText } from "@earendil-works/pi-tui";
@@ -69,25 +68,7 @@ function format(result: Evaluation<Questions>, expanded = false): string {
 /** Host-neutral extension registration; importing the root library does not load this module. */
 export default function decisionExtension(pi: ExtensionAPI, adapter: { Text: typeof PiText; loginWithPrompt: typeof PiLogin }): void {
   const { Text, loginWithPrompt } = adapter;
-  let hiddenLoadout: string[] | undefined;
-  const session = createSession((hide) => {
-    if (!hide && !hiddenLoadout) return;
-    try {
-      const active = pi.getActiveTools();
-      // Restore only if the host has not changed the remaining tool list.
-      if (hiddenLoadout && !isDeepStrictEqual(active, hiddenLoadout)) hiddenLoadout = undefined;
-      if (hide && active.includes("decision_evaluate")) {
-        const remaining = active.filter(name => name !== "decision_evaluate");
-        pi.setActiveTools(remaining);
-        hiddenLoadout = [...remaining];
-      } else if (!hide && hiddenLoadout) {
-        pi.setActiveTools([...active, "decision_evaluate"]);
-        hiddenLoadout = undefined;
-      }
-    } catch {
-      // Some hosts have no active-tool API. Execution still checks the saved mode.
-    }
-  });
+  const session = createSession();
   let callout: CalloutState = { status: "healthy" };
   const hintController = createWardenS1HintController();
   const notifyInfo = (ctx: ExtensionContext | undefined, text: string) => {
@@ -129,11 +110,12 @@ export default function decisionExtension(pi: ExtensionAPI, adapter: { Text: typ
     }
   });
 
-  // Pi may cache the tool description before the operator selects a route.
+  // Attach guidance to the tool so Pi applies host filters when it builds the prompt.
   pi.on("before_agent_start", (event) => {
     const access = session.check();
     const { mode, route, priorAttempts, client } = session;
     if (mode.mode !== "on") return;
+    if (event.systemPromptOptions && !event.systemPromptOptions.selectedTools.includes("decision_evaluate")) return;
     try {
       if (!pi.getActiveTools().includes("decision_evaluate")) return;
     } catch {
@@ -142,10 +124,13 @@ export default function decisionExtension(pi: ExtensionAPI, adapter: { Text: typ
     const ready = access === "allow" &&
       priorAttempts + (client?.getUsage().requestsStarted ?? 0) < DEFAULT_MAX_REQUESTS &&
       deriveSessionReadiness({ route, access, spend: client?.getSpend() }).status === "ready";
-    const guidance = ready && route.status === "valid"
-      ? automaticGuidance(route.config)
-      : "Do not call decision_evaluate. Continue independently.";
-    return { systemPrompt: event.systemPrompt + "\n\n" + guidance };
+    if (!ready || route.status !== "valid") return;
+    const guidance = automaticGuidance(route.config);
+    if (event.systemPromptOptions) {
+      (event.systemPromptOptions.toolGuidelines.decision_evaluate ??= []).push(guidance);
+    } else {
+      return { systemPrompt: event.systemPrompt + "\n\n" + guidance };
+    }
   });
 
   pi.registerEntryRenderer<Evaluation<Questions>>("decision-result", (entry, { expanded }) => new Text(entry.data ? format(entry.data, expanded) : "Decision · no result", 0, 0));
@@ -156,6 +141,11 @@ export default function decisionExtension(pi: ExtensionAPI, adapter: { Text: typ
     exposure: "model-only",
     ...toolGuidance,
     parameters: evaluationSchema,
+    // The tool stays registered for commands and execution checks. Pi omits its
+    // declaration, schema and prompt rules from model requests while disabled.
+    prepareLoadout: () => session.mode.mode === "off" || session.mode.mode === "blocked"
+      ? { hiddenDeclarations: ["decision_evaluate"] }
+      : undefined,
     // Pi validates against `parameters` after this hook; the cast only names the schema's type.
     prepareArguments: args => normalizeEvaluationRequest(args) as Static<typeof evaluationSchema>,
     async execute(_id, params, signal, _onUpdate, ctx): Promise<AgentToolResult<Evaluation<Questions>>> {

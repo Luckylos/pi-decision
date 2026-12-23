@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { saveMode } from "../src/mode.js";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtempSync } from "node:fs";
@@ -55,6 +56,7 @@ beforeEach(() => {
   agentDir = makeTempDir("pi-decision-ws1-agent-");
   cacheDir = makeTempDir("pi-decision-ws1-cache-");
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  saveMode({ mode: "manual" });
   process.env.PI_WARDEN_CACHE_DIR = cacheDir;
   globalThis.fetch = originalFetch;
 });

@@ -141,7 +141,7 @@ export function currentTarget(target: ValidSessionRoute) {
 }
 
 /** One session owns its route, grant and attempt counter. Never adopt another session's grant. */
-export function createSession(syncVisibility: (hidden: boolean) => void) {
+export function createSession() {
   let mode = readMode();
   function startupRoute() {
     if (mode.mode === "blocked" || !mode.provider) return resolveSessionRoute();
@@ -165,10 +165,6 @@ export function createSession(syncVisibility: (hidden: boolean) => void) {
       ...(valid.model === undefined ? {} : { model: valid.model }) });
   };
 
-  function visibility() {
-    syncVisibility(mode.mode === "off" || mode.mode === "blocked");
-  }
-
   function accessForRoute(): Access {
     if (mode.mode === "manual") return "confirm";
     return matches(mode, route) ? "allow" : "deny";
@@ -179,7 +175,6 @@ export function createSession(syncVisibility: (hidden: boolean) => void) {
     if (!isDeepStrictEqual(mode, saved)) {
       mode = saved.mode === "off" ? saved : { mode: "blocked" };
     }
-    visibility();
     const access = accessForRoute();
     if (access === "allow" && (route.status !== "valid" || !currentTarget(route))) return "deny";
     return access;
@@ -207,8 +202,6 @@ export function createSession(syncVisibility: (hidden: boolean) => void) {
     } catch {
       mode = { mode: "blocked" };
       return false;
-    } finally {
-      visibility();
     }
     return true;
   }
@@ -220,7 +213,6 @@ export function createSession(syncVisibility: (hidden: boolean) => void) {
       lastCost = undefined;
       priorAttempts = 0;
       client = undefined;
-      visibility();
       return accessForRoute();
     },
     get mode() { return mode; },

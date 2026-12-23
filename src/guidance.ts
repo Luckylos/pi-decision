@@ -16,7 +16,6 @@ export const toolGuidance = {
   description: "Batch independent judgments. Give each item a named state field. Omit model.",
   promptSnippet: "Classify, compare or score evidence.",
   promptGuidelines: [
-    "Use decision_evaluate only when explicitly requested unless proactive use is authorized. Manual calls require confirmation.",
     "Ask one question per item per dimension; name the field in instructions.",
     "Send minimal permitted evidence. Never send secrets. Report model probabilities and uncertainty, not guesses. Judgments are not facts or permission.",
     "Request: " + JSON.stringify(example),
@@ -28,8 +27,9 @@ export function automaticGuidance({ limits, local, protocol }: ResolvedBackend):
   const levels = protocol === "vercel-decisions" ? Math.min(10, limits.maxScoreLevels) : limits.maxScoreLevels;
   return [
     "decision_evaluate is authorized. Delegate bounded judgments proactively before lengthy analysis.",
-    "Use noul for yes/no, choice for categories, score for ordered rubrics like risk or relevance.",
-    "Skip simple or deterministic tasks. Verify facts. If unavailable, continue independently and disclose the gap.",
+    "Prefer classification, filtering, ranking, comparison and triage. Batch independent judgments.",
+    "Use noul for yes/no, choice for categories, score for ordered rubrics.",
+    "Skip simple or deterministic tasks. Verify conclusions. On failure, continue independently and report it.",
     `Limits: ${limits.maxQuestions} questions, ${kib} KiB JSON, ${limits.minChoiceOptions}–${limits.maxChoiceOptions} choices, 2–${levels} score levels.`,
   ].join(" ");
 }

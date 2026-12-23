@@ -54,7 +54,7 @@ export function readMode(): Mode {
     // Only exact equality with a freshly resolved target grants automatic access.
     if (saved?.mode === "on" && selected && saved.authorization) return saved;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { mode: "manual" };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { mode: "off" };
   }
   return { mode: "blocked" };
 }

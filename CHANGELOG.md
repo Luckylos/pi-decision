@@ -7,7 +7,7 @@ This section covers pi-decision since the fork of [pi-typesafe](https://github.c
 ### Breaking changes
 
 - Pi now uses `/decision`, `decision_evaluate`, `PI_DECISION_*` and the `pi-decision/` data directory. Follow the [migration guide](docs/providers.md#upgrading-from-pi-typesafe) before switching installations. Provider-specific key variables and the TypeSafe SDK remain supported.
-- Use `/decision manual` (default), `/decision on` or `/decision off`. Old automatic grants do not transfer. [Review the new authorization scope](docs/providers.md#upgrading-collaboration-modes) before enabling automatic calls.
+- Decision defaults to `off` without a saved mode. Pi hides the tool declaration, schema and instructions while off. Run `/decision manual` for confirmed requests or `/decision on` for automatic collaboration. Existing explicit modes persist. Legacy `auto` grants do not transfer. [Review the new authorization scope](docs/providers.md#upgrading-collaboration-modes) before enabling automatic calls.
 - Use `provider list` and `model list` instead of `providers` and `models`. Select a model with `model use <id>`. Warden-S1 commands moved under `model local`. Use `status` and `login` instead of `setup`. See the [command reference](README.md#commands).
 - OpenRouter uses `/api/v1/decisions`. The legacy OpenRouter alpha and Vercel Evaluate routes are not supported.
 

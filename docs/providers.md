@@ -15,9 +15,15 @@ The following example uses the `or-free` entry in [providers.example.json](../ex
    /decision status
    ```
 
-3. If the key is missing, run `/decision login`. Verification can send the key to the selected endpoint and may run a billable evaluation. If the configured environment variable is present, it wins over the stored key; do not paste it into chat.
+3. Run `/decision manual` to allow confirmed requests. If the key is missing, run `/decision login`. Verification can send the key to the selected endpoint and may run a billable evaluation. If the configured environment variable is present, it wins over the stored key; do not paste it into chat.
 4. Use `/decision model` to list models. A provider may offer remote discovery; confirm the destination before sending credentials. Discovery is not required. To change models, run `/decision model use <id>`, then check `/decision status` again. Re-selecting a route revokes automatic permission even when the ID is unchanged.
 5. Run `/decision test` for one sample or `/decision playground` to edit a request. Check the confirmation before sending. These commands test the provider, not whether the main model will choose the tool.
+
+### Tool visibility
+
+With no saved mode, Decision starts in `off`. The `/decision` command stays available. Pi keeps the tool registered internally and excludes its declaration, JSON Schema, example and instructions from model requests. Disabling Decision leaves existing messages and tool results intact.
+
+Both `manual` and `on` expose the tool and its usage instructions if the host allows it. Only `on` adds proactive guidance, and only when the authorized route is ready and within budget. Pi builds these instructions with the tool rules. Custom system prompts can omit them. Hosts without Pi's `prepareLoadout` and `hiddenDeclarations` support may still display the tool when off. The extension checks permission separately before sending requests.
 
 ### Selection and completion
 
@@ -78,7 +84,7 @@ Select a route and configure its credentials first. For example, with the sample
 /decision status
 ```
 
-Check the destination and model before confirming. This grants permission across projects and future sessions, including headless runs using the same agent directory. The owner-only file `~/.pi/agent/pi-decision/mode.json` records the mode and target without the key. No project file grants access. The default mode is `manual`.
+Check the destination and model before confirming. This grants permission across projects and future sessions, including headless runs using the same agent directory. The owner-only file `~/.pi/agent/pi-decision/mode.json` records the mode and target without the key. No project file grants access.
 
 Pi prompts the main model to use `decision_evaluate` selectively for classification, risk assessment, comparisons and scoring. It can skip simple tasks and continue independently after failures. No evaluation runs just because a session starts. The tool sends the supplied state and questions. Keep sensitive data out of them. Results never grant permission to act. Existing budgets, cancellation and timeouts apply. The extension never retries on another model. A gateway may route a group or alias to paid models, so choose a fixed ID if this matters.
 
@@ -90,6 +96,8 @@ Pi prompts the main model to use `decision_evaluate` selectively for classificat
 ## Upgrading collaboration modes
 
 Command migration: replace `providers` and `models` with `provider list` and `model list`. Replace `model <id>` with `model use <id>`, and `model status/download` with `model local status/download`. Instead of `setup`, inspect `status` and run `login` if a key is missing. These old forms are not aliases.
+
+Existing `off`, `manual` and `on` records keep their mode. If you used the previous default without saving a mode, run `/decision manual` after upgrading to resume confirmed calls.
 
 The old mode subcommand, session enable/disable commands and `PI_DECISION_ENABLED` switch have been removed. Remove the switch from launch scripts. An old `auto` grant or invalid mode file **blocks calls**; it is not automatically converted. Run `/decision manual` to reset, then `/decision provider use <alias> <exact-model-id>` and `/decision status`. Confirm `/decision on` only if you want automatic access to that destination. Use `/decision off` to stay offline. Back up your mode file privately before upgrading if you need to restore a prior version.
 

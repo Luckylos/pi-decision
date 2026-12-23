@@ -123,6 +123,8 @@ test("OMP entry binds host methods, bridges entry rendering and appendEntry, and
 
   const command = host.commands.get("decision")!;
 
+  await command.handler("manual", ctx);
+
   // Cancel leaves store untouched.
   nextInput = undefined;
   await command.handler("login", ctx);

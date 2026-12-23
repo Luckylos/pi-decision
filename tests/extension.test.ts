@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { saveMode } from "../src/mode.js";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { writeFile, cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { Extension, RegisteredCommand, RegisteredTool } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { authState, authStatePath, clearAuthState, clearStoredApiKey, parseEvaluationRequest, storeApiKey } from "../src/index.js";
@@ -80,6 +81,7 @@ before(async () => {
   assert.ok(registeredCommand);
   tool = registeredTool;
   command = registeredCommand;
+  await runCommand("manual");
 });
 
 after(async () => {
@@ -102,7 +104,7 @@ test("Pi loads a tool, a slash command, and a result renderer without network ca
   const { description, promptSnippet, promptGuidelines } = tool.definition;
   const guidance = [description, promptSnippet, ...promptGuidelines ?? []].join("");
   assert.ok(guidance.length <= 850, 'Static guidance length: ' + guidance.length);
-  assert.match(guidance, /explicitly requested/i);
+  assert.doesNotMatch(guidance, /explicitly requested|proactively use|manual calls require/i);
   assert.match(guidance, /never send secrets/i);
   assert.match(guidance, /probabilities/);
   assert.match(guidance, /not .*permission/i);
@@ -377,8 +379,88 @@ async function reloadExtension() {
   const scopedCommand = loaded.commands.get("decision");
   assert.ok(scopedTool);
   assert.ok(scopedCommand);
-  return { command: scopedCommand, tool: scopedTool, loaded, runtime: result.runtime };
+  return { loader, command: scopedCommand, tool: scopedTool, loaded, runtime: result.runtime };
 }
+
+test("Pi sends Decision declarations and guidance only in the selected modes", async t => {
+  const dir = await mkdtemp(join(temporary, "requests-"));
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  t.after(() => { process.env.PI_CODING_AGENT_DIR = previous; });
+  const { loader, command, tool } = await reloadExtension();
+  assert.deepEqual(tool.definition.prepareLoadout?.({} as never), { hiddenDeclarations: ["decision_evaluate"] });
+  const modelRuntime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null });
+  modelRuntime.registerProvider("fixture", {
+    api: "openai-completions", baseUrl: "http://127.0.0.1:1/v1", apiKey: "synthetic-test-key",
+    models: [{ id: "offline", name: "Offline", reasoning: false, input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 4096 }],
+  });
+  const model = modelRuntime.getModel("fixture", "offline");
+  assert.ok(model);
+  const { session } = await createAgentSession({
+    cwd: dir, agentDir: dir, modelRuntime, resourceLoader: loader,
+    model,
+    sessionManager: SessionManager.inMemory(dir), settingsManager: SettingsManager.inMemory({ retry: { enabled: false } }),
+    tools: ["read", "decision_evaluate"],
+  });
+  t.after(() => session.dispose());
+  await session.bindExtensions({});
+  const run = (args: string) => Reflect.apply(command.handler, command, [args, ctx]);
+  confirmResult = true;
+  await run("status");
+  assert.match(notices.at(-1)!, /Mode: off/);
+  await assert.rejects(runScopedTool(tool), /disabled/);
+  await withFetch(async () => new Response(
+    'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+    { headers: { "content-type": "text/event-stream" } },
+  ), async (_urls, bodies) => {
+    async function checkRequest(mode: "off" | "manual" | "on") {
+      const before = bodies.length;
+      await session.prompt("hello");
+      assert.equal(bodies.length, before + 1, mode);
+      const body = JSON.parse(bodies.at(-1)!);
+      const tools = new Map<string, { description: string, parameters: { properties: object } }>(
+        body.tools.map(({ function: fn }: { function: { name: string } }) => [fn.name, fn]),
+      );
+      assert.ok(tools.has("read"));
+      const decision = tools.get("decision_evaluate");
+      if (mode === "off") {
+        assert.equal(decision, undefined);
+        assert.doesNotMatch(bodies.at(-1)!, /decision_evaluate|Batch independent judgments/);
+      } else {
+        assert.ok(decision);
+        assert.match(decision.description, /Batch independent judgments/);
+        assert.ok("questions" in decision.parameters.properties);
+      }
+      const messages = JSON.stringify(body.messages);
+      assert.equal(messages.includes("Classify, compare or score evidence."), mode !== "off", mode);
+      assert.equal(messages.includes("Refund now!"), mode !== "off", mode);
+      assert.equal(messages.includes("Delegate bounded judgments"), mode === "on", mode);
+      assert.equal(messages.includes("classification, filtering, ranking, comparison and triage"), mode === "on", mode);
+    }
+    await checkRequest("off");
+    const modeFile = join(dir, "pi-decision", "mode.json");
+    assert.equal(existsSync(modeFile), false);
+    await run("manual");
+    await checkRequest("manual");
+    await run("on");
+    await checkRequest("on");
+    session.setActiveToolsByName(["read"]);
+    await checkRequest("off");
+    session.setActiveToolsByName(["read", "decision_evaluate"]);
+    await checkRequest("on");
+    await run("off");
+    await checkRequest("off");
+    await run("manual");
+    await checkRequest("manual");
+    saveMode({ mode: "off" }); // Another session revoked access.
+    await checkRequest("off");
+    await run("manual");
+    await writeFile(modeFile, "{");
+    await checkRequest("off");
+    await assert.rejects(runScopedTool(tool), /disabled/);
+  });
+});
 
 test("automatic collaboration pins consent across sessions, revokes on changes and respects off", async () => {
   const saved = { ...process.env };
@@ -402,6 +484,7 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
     confirmResult = true;
     await run("provider add assist");
     await run("provider use assist");
+    await run("manual");
     confirmResult = false;
     await run("on");
     await assert.rejects(runScopedTool(scoped.tool), /declined/);
@@ -422,6 +505,10 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
       scoped.runtime.getActiveTools = () => { throw new Error("host has no tool list"); };
       assert.equal(await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]), undefined);
       scoped.runtime.getActiveTools = () => ["decision_evaluate"];
+      const key = process.env.AUTO_TEST_KEY!;
+      delete process.env.AUTO_TEST_KEY;
+      assert.equal(await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]), undefined);
+      process.env.AUTO_TEST_KEY = key;
       const guidance = await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]);
       assert.ok(guidance && typeof guidance === "object" && "systemPrompt" in guidance && typeof guidance.systemPrompt === "string");
       assert.ok(guidance.systemPrompt.length - "Base".length <= 450, 'Automatic guidance length: ' + (guidance.systemPrompt.length - 4));
@@ -453,6 +540,9 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
         JSON.stringify({ providers: { assist: { ...provider, host: "https://changed.invalid" } } }));
       await restart();
       await assert.rejects(runScopedTool(scoped.tool), /disabled/);
+      const promptWhileDenied = scoped.loaded.handlers.get("before_agent_start")?.[0];
+      assert.ok(promptWhileDenied);
+      assert.equal(await Reflect.apply(promptWhileDenied, scoped.loaded, [{ systemPrompt: "Base" }, ctx]), undefined);
       await run("provider use assist");
       await run("on");
       await run("model use other");
@@ -464,12 +554,17 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
       scoped.runtime.getActiveTools = () => active;
       scoped.runtime.setActiveTools = names => { active = names; };
       await run("off");
-      assert.deepEqual(active, ["read", "custom"]);
+      assert.deepEqual(active, ["read", "decision_evaluate", "custom"]);
+      assert.deepEqual(scoped.tool.definition.prepareLoadout?.({} as never), { hiddenDeclarations: ["decision_evaluate"] });
       const offPrompt = scoped.loaded.handlers.get("before_agent_start")?.[0];
       assert.ok(offPrompt);
       assert.equal(await Reflect.apply(offPrompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]), undefined);
       await run("manual");
       assert.deepEqual(active.sort(), ["custom", "decision_evaluate", "read"]);
+      assert.equal(scoped.tool.definition.prepareLoadout?.({} as never), undefined);
+      const promptInManual = scoped.loaded.handlers.get("before_agent_start")?.[0];
+      assert.ok(promptInManual);
+      assert.equal(await Reflect.apply(promptInManual, scoped.loaded, [{ systemPrompt: "Base" }, ctx]), undefined);
       await run("off");
       active = ["read", "write"];
       await run("manual");
@@ -526,6 +621,7 @@ test("operator adds, logs in, tests and enables an unregistered provider in the 
     assert.ok(top.every(item => item.description));
     assert.deepEqual((await complete("provider use demo ")).map(item => item.value), ["provider use demo ~Team/X:free"]);
     await run("provider use demo ~Team/X:free");
+    await run("manual");
     assert.deepEqual((await complete("model ")).map(item => item.label), ["list", "use", "local"]);
     assert.deepEqual((await complete("model use ~T")).map(item => item.value), ["model use ~Team/X:free"]);
     await run("status");
@@ -607,6 +703,7 @@ async function withFetch(
 async function isolateMode(t: import("node:test").TestContext) {
   const previous = process.env.PI_CODING_AGENT_DIR!;
   process.env.PI_CODING_AGENT_DIR = await mkdtemp(join(temporary, "mode-"));
+  saveMode({ mode: "manual" });
   t.after(() => { process.env.PI_CODING_AGENT_DIR = previous; });
 }
 
@@ -747,7 +844,7 @@ test("a model override is named in the consent dialog, and the unset dialog is u
   const unset = await reloadExtension();
   await Reflect.apply(unset.command.handler, unset.command, ["on", ctx]);
   assert.ok(confirmTexts.at(-1)?.includes(fixedConsent));
-  await rm(join(process.env.PI_CODING_AGENT_DIR!, "pi-decision", "mode.json"));
+  saveMode({ mode: "manual" });
   process.env.PI_DECISION_MODEL = "jev-1.14";
   try {
     const scoped = await reloadExtension();
