@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Automatic collaboration now considers one or more bounded subjective judgments when evidence is already available. Batching and task complexity are no longer prerequisites; fact retrieval, file inspection, execution and deterministic questions remain excluded.
+
 This section covers pi-decision since the fork of [pi-typesafe](https://github.com/DevMortimer/pi-typesafe). Versions 0.19.1 and earlier below describe the upstream project.
 
 ### Breaking changes

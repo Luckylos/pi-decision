@@ -118,7 +118,7 @@ test("Pi loads a tool, a slash command, and a result renderer without network ca
   assert.ok(example.length < 1024, "the example is paid for on every tool listing, so it stays short");
   const payload = parseEvaluationRequest(JSON.parse(example.slice(example.indexOf("{"))));
   assert.deepEqual(Object.values(payload.questions).map(question => question.type).sort(), ["choice", "noul", "score"]);
-  assert.ok(/named state field/.test(tool.definition.description));
+  assert.ok(/named key/.test(tool.definition.description));
 });
 
 test("manual requires a fresh decision and rejects headless calls even with the old environment switch", async () => {
@@ -426,17 +426,23 @@ test("Pi sends Decision declarations and guidance only in the selected modes", a
       const decision = tools.get("decision_evaluate");
       if (mode === "off") {
         assert.equal(decision, undefined);
-        assert.doesNotMatch(bodies.at(-1)!, /decision_evaluate|Batch independent judgments/);
+        assert.doesNotMatch(bodies.at(-1)!, /decision_evaluate|bounded subjective judgments/);
       } else {
         assert.ok(decision);
-        assert.match(decision.description, /Batch independent judgments/);
+        assert.match(decision.description, /one or more bounded subjective judgments/);
+        assert.match(decision.description, /Give each question a named key/);
         assert.ok("questions" in decision.parameters.properties);
       }
       const messages = JSON.stringify(body.messages);
-      assert.equal(messages.includes("Classify, compare or score evidence."), mode !== "off", mode);
+      assert.equal(messages.includes("Classify, compare, score or triage supplied evidence."), mode !== "off", mode);
       assert.equal(messages.includes("Refund now!"), mode !== "off", mode);
-      assert.equal(messages.includes("Delegate bounded judgments"), mode === "on", mode);
-      assert.equal(messages.includes("classification, filtering, ranking, comparison and triage"), mode === "on", mode);
+      assert.equal(messages.includes("bounded subjective judgment"), mode === "on", mode);
+      assert.equal(messages.includes("One question is enough"), mode === "on", mode);
+      assert.equal(messages.includes("Size and complexity do not matter"), mode === "on", mode);
+      assert.equal(messages.includes("evidence supports"), mode === "on", mode);
+      assert.equal(messages.includes("fact finding, file inspection, execution or deterministic answers"), mode === "on", mode);
+      assert.equal(messages.includes("Delegate bounded judgments"), false, mode);
+      assert.equal(messages.includes("classification, filtering, ranking, comparison and triage"), false, mode);
     }
     await checkRequest("off");
     const modeFile = join(dir, "pi-decision", "mode.json");
@@ -512,7 +518,7 @@ test("automatic collaboration pins consent across sessions, revokes on changes a
       const guidance = await Reflect.apply(prompt, scoped.loaded, [{ systemPrompt: "Base" }, ctx]);
       assert.ok(guidance && typeof guidance === "object" && "systemPrompt" in guidance && typeof guidance.systemPrompt === "string");
       assert.ok(guidance.systemPrompt.length - "Base".length <= 450, 'Automatic guidance length: ' + (guidance.systemPrompt.length - 4));
-      assert.match(guidance.systemPrompt, /^Base.*proactively.*continue independently/s);
+      assert.match(guidance.systemPrompt, /^Base.*bounded subjective judgment.*One question is enough.*continue and report it/s);
       assert.match(guidance.systemPrompt, /decision_evaluate.*noul.*choice.*score/s);
       assert.match(guidance.systemPrompt, /32 questions.*64 KiB/);
       assert.doesNotMatch(guidance.systemPrompt, /TypeSafe|Jev|opt-in/);

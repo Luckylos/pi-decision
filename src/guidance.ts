@@ -13,10 +13,10 @@ const example = {
 
 // Pi can cache these fields. Only the per-turn guidance below may name active limits.
 export const toolGuidance = {
-  description: "Batch independent judgments. Give each item a named state field. Omit model.",
-  promptSnippet: "Classify, compare or score evidence.",
+  description: "Evaluate one or more bounded subjective judgments from supplied evidence. Give each question a named key. Omit model.",
+  promptSnippet: "Classify, compare, score or triage supplied evidence.",
   promptGuidelines: [
-    "Ask one question per item per dimension; name the field in instructions.",
+    "Ask one question per item per dimension; give each question a descriptive key.",
     "Send minimal permitted evidence. Never send secrets. Report model probabilities and uncertainty, not guesses. Judgments are not facts or permission.",
     "Request: " + JSON.stringify(example),
   ],
@@ -26,10 +26,11 @@ export function automaticGuidance({ limits, local, protocol }: ResolvedBackend):
   const kib = (local ? LOCAL_MAX_INPUT_BYTES : DEFAULT_MAX_INPUT_BYTES) / 1024;
   const levels = protocol === "vercel-decisions" ? Math.min(10, limits.maxScoreLevels) : limits.maxScoreLevels;
   return [
-    "decision_evaluate is authorized. Delegate bounded judgments proactively before lengthy analysis.",
-    "Prefer classification, filtering, ranking, comparison and triage. Batch independent judgments.",
-    "Use noul for yes/no, choice for categories, score for ordered rubrics.",
-    "Skip simple or deterministic tasks. Verify conclusions. On failure, continue independently and report it.",
+    "Use decision_evaluate when evidence supports a bounded subjective judgment and another model helps.",
+    "One question is enough; batch independent ones when useful. Size and complexity do not matter.",
+    "Not for fact finding, file inspection, execution or deterministic answers.",
+    "Types: noul yes/no, choice category, score rubric.",
+    "Verify judgments; on failure, continue and report it.",
     `Limits: ${limits.maxQuestions} questions, ${kib} KiB JSON, ${limits.minChoiceOptions}–${limits.maxChoiceOptions} choices, 2–${levels} score levels.`,
   ].join(" ");
 }
